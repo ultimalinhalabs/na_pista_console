@@ -1,29 +1,27 @@
-import { callPlatform } from "./platformClient";
+import { callNaPista } from "./naPistaClient";
 
 /**
- * F29: typed wrappers for the organization-level UL Platform contracts the
- * Console surfaces. Shapes verified against ul-platform source
- * (modules/apiKeys, webhooks, serviceScopes, environments, endpoints,
- * memberships, organizations, usage). The Console never sees a secret hash
- * or encrypted secret — the Platform never returns them.
+ * Standalone Na Pista control-plane API wrappers (ADR-075..079).
+ * Every request talks directly to Na Pista API (`/v1/*`) — zero UL Platform dependency.
  */
 
 export const NA_PISTA_APPLICATION = "NA_PISTA";
 
 export interface ApiKey {
   id: string;
-  application: string;
-  organizationId: string | null;
+  organizationId: string;
+  name: string;
   status: "ACTIVE" | "REVOKED";
   createdAt: string;
+  updatedAt: string;
   expiresAt: string | null;
   revokedAt: string | null;
   scopes: string[];
 }
 
-/** Returned by create ONLY — the secret exists in this one response and is never retrievable again. */
+/** Returned by create ONLY — `token` exists in this one response and is never retrievable again. */
 export interface CreatedApiKey extends ApiKey {
-  secret: string;
+  token: string;
 }
 
 export interface ServiceScope {
@@ -31,42 +29,11 @@ export interface ServiceScope {
   description: string;
 }
 
-export interface WebhookEndpoint {
-  id: string;
-  application: string;
-  organizationId: string;
-  status: "ACTIVE" | "REVOKED";
-  createdAt: string;
-  revokedAt: string | null;
-  eventTypes: string[];
-}
-
-export interface CreatedWebhookEndpoint extends WebhookEndpoint {
-  /** HMAC signing secret — shown once. */
-  secret: string;
-}
-
-export interface WebhookTestResult {
-  status: "SUCCESS" | "FAILED";
-  responseStatus: number | null;
-}
-
-export interface ApplicationEnvironment {
-  application: string;
-  key: string;
-  status: string;
-}
-
-export interface EnvironmentEndpoint {
-  type: string;
-  baseUrl: string;
-  status: string;
-}
-
 export interface OrganizationMember {
   membershipId: string;
   userId: string;
   userEmail: string | null;
+  fullName?: string | null;
   roleKey: "OWNER" | "ADMIN" | "MANAGER" | "STAFF";
   status: "active" | "invited" | "suspended";
   createdAt: string;
@@ -75,9 +42,9 @@ export interface OrganizationMember {
 export interface OrganizationInvitation {
   id: string;
   organizationId: string;
+  organizationName?: string;
   email: string;
   roleKey: "OWNER" | "ADMIN" | "MANAGER" | "STAFF";
-  /** A pending invitation past its expiry is already reported as "expired". */
   status: "pending" | "accepted" | "declined" | "revoked" | "expired";
   invitedByUserId: string | null;
   expiresAt: string;
@@ -90,88 +57,85 @@ export interface Organization {
   id: string;
   name: string;
   slug: string;
+  status: "ACTIVE" | "SUSPENDED" | "ARCHIVED";
   createdAt: string;
   updatedAt: string;
 }
 
 export interface MeterUsage {
-  meterKey?: string;
+  meterKey: string;
   quantity: number;
-  period?: { from: string | null; to: string | null };
 }
 
-// ---- credentials (api_key.read / api_key.manage) ----
-export function listApiKeys(organizationId: string) {
-  return callPlatform<ApiKey[]>("GET", `/organizations/${organizationId}/api-keys`);
+export interface UsageSummary {
+  organizationId: string;
+  meters: MeterUsage[];
 }
-export function createApiKey(organizationId: string, input: { scopes: string[]; expiresAt?: string }) {
-  return callPlatform<CreatedApiKey>("POST", `/organizations/${organizationId}/api-keys`, { applicationKey: NA_PISTA_APPLICATION, ...input });
+
+// ---- credentials (`npk_` local API keys) ----
+export function listApiKeys(organizationId: string) {
+  return callNaPista<ApiKey[]>("GET", `/organizations/${organizationId}/api-keys`);
+}
+export function createApiKey(organizationId: string, input: { name: string; scopes: string[]; expiresAt?: string }) {
+  return callNaPista<CreatedApiKey>("POST", `/organizations/${organizationId}/api-keys`, input);
 }
 export function revokeApiKey(organizationId: string, keyId: string) {
-  return callPlatform<ApiKey>("POST", `/organizations/${organizationId}/api-keys/${keyId}/revoke`);
+  return callNaPista<ApiKey>("POST", `/organizations/${organizationId}/api-keys/${keyId}/revoke`);
 }
 
-// ---- scopes (any authenticated user) ----
-export function listApplicationScopes() {
-  return callPlatform<{ application: { key: string; name: string }; scopes: ServiceScope[] }>("GET", `/applications/${NA_PISTA_APPLICATION}/service-scopes`);
-}
-
-// ---- environments (any authenticated user; managed by platform admins only) ----
-export function listEnvironments() {
-  return callPlatform<ApplicationEnvironment[]>("GET", `/applications/${NA_PISTA_APPLICATION}/environments`);
-}
-export function listEnvironmentEndpoints(environmentKey: string) {
-  return callPlatform<EnvironmentEndpoint[]>("GET", `/applications/${NA_PISTA_APPLICATION}/environments/${environmentKey}/endpoints`);
-}
-
-// ---- webhooks (webhook.read / webhook.manage) ----
-export function listWebhooks(organizationId: string) {
-  return callPlatform<WebhookEndpoint[]>("GET", `/organizations/${organizationId}/webhooks`);
-}
-export function createWebhook(organizationId: string, input: { url: string; eventTypes: string[] }) {
-  return callPlatform<CreatedWebhookEndpoint>("POST", `/organizations/${organizationId}/webhooks`, { applicationKey: NA_PISTA_APPLICATION, ...input });
-}
-export function revokeWebhook(organizationId: string, webhookId: string) {
-  return callPlatform<WebhookEndpoint>("POST", `/organizations/${organizationId}/webhooks/${webhookId}/revoke`);
-}
-export function testWebhook(organizationId: string, webhookId: string) {
-  return callPlatform<WebhookTestResult>("POST", `/organizations/${organizationId}/webhooks/${webhookId}/test`);
+// ---- scopes ----
+export async function listApplicationScopes(): Promise<{ application: { key: string; name: string }; scopes: ServiceScope[] }> {
+  const scopes = await callNaPista<ServiceScope[]>("GET", "/service-scopes");
+  return { application: { key: NA_PISTA_APPLICATION, name: "Na Pista" }, scopes };
 }
 
 // ---- organization & team ----
+export function createOrganization(input: { name: string; slug?: string }) {
+  return callNaPista<Organization>("POST", "/organizations", input);
+}
 export function getOrganization(organizationId: string) {
-  return callPlatform<Organization>("GET", `/organizations/${organizationId}`);
+  return callNaPista<Organization>("GET", `/organizations/${organizationId}`);
 }
 export function updateOrganization(organizationId: string, input: { name: string }) {
-  return callPlatform<Organization>("PATCH", `/organizations/${organizationId}`, input);
+  return callNaPista<Organization>("PATCH", `/organizations/${organizationId}`, input);
 }
 export function listMembers(organizationId: string) {
-  return callPlatform<OrganizationMember[]>("GET", `/organizations/${organizationId}/memberships`);
+  return callNaPista<OrganizationMember[]>("GET", `/organizations/${organizationId}/memberships`);
 }
-export function updateMember(organizationId: string, membershipId: string, input: { roleKey?: string; status?: "active" | "suspended" }) {
-  return callPlatform<OrganizationMember>("PATCH", `/organizations/${organizationId}/memberships/${membershipId}`, input);
+export function updateMember(organizationId: string, membershipId: string, input: { roleKey?: string; status?: "active" | "suspended" | "ACTIVE" | "SUSPENDED" }) {
+  const payload = {
+    ...(input.roleKey !== undefined ? { roleKey: input.roleKey } : {}),
+    ...(input.status !== undefined ? { status: input.status.toUpperCase() } : {}),
+  };
+  return callNaPista<OrganizationMember>("PATCH", `/organizations/${organizationId}/memberships/${membershipId}`, payload);
 }
 export function removeMember(organizationId: string, membershipId: string) {
-  return callPlatform<unknown>("DELETE", `/organizations/${organizationId}/memberships/${membershipId}`);
+  return callNaPista<{ removed: true }>("DELETE", `/organizations/${organizationId}/memberships/${membershipId}`);
 }
 
-/**
- * ul-platform migration 0025 — team invitations by email. OWNER/ADMIN invite
- * an email with a role; the person accepts it in their Última Linha account
- * (UL Client), signed in with that VERIFIED email. A pending invitation takes
- * a place under the plan's `members.max`. The Platform sends no email.
- */
+// ---- invitations (organization + self-service acceptance inside Na Pista) ----
 export function listInvitations(organizationId: string) {
-  return callPlatform<OrganizationInvitation[]>("GET", `/organizations/${organizationId}/invitations`);
+  return callNaPista<OrganizationInvitation[]>("GET", `/organizations/${organizationId}/invitations`);
 }
 export function createInvitation(organizationId: string, input: { email: string; roleKey: string }) {
-  return callPlatform<OrganizationInvitation>("POST", `/organizations/${organizationId}/invitations`, input);
+  return callNaPista<OrganizationInvitation>("POST", `/organizations/${organizationId}/invitations`, input);
 }
 export function revokeInvitation(organizationId: string, invitationId: string) {
-  return callPlatform<OrganizationInvitation>("POST", `/organizations/${organizationId}/invitations/${invitationId}/revoke`);
+  return callNaPista<OrganizationInvitation>("POST", `/organizations/${organizationId}/invitations/${invitationId}/revoke`);
+}
+export function listMyInvitations() {
+  return callNaPista<OrganizationInvitation[]>("GET", "/me/invitations");
+}
+export function acceptMyInvitation(invitationId: string) {
+  return callNaPista<OrganizationInvitation>("POST", `/me/invitations/${invitationId}/accept`);
+}
+export function declineMyInvitation(invitationId: string) {
+  return callNaPista<OrganizationInvitation>("POST", `/me/invitations/${invitationId}/decline`);
 }
 
-// ---- usage (usage.read) ----
-export function getApiRequestUsage(organizationId: string) {
-  return callPlatform<MeterUsage>("GET", `/organizations/${organizationId}/applications/${NA_PISTA_APPLICATION}/usage/api_requests`);
+// ---- local usage ----
+export async function getApiRequestUsage(organizationId: string): Promise<MeterUsage> {
+  const summary = await callNaPista<UsageSummary>("GET", `/organizations/${organizationId}/usage`);
+  const found = summary.meters.find((m) => m.meterKey === "api_requests");
+  return { meterKey: "api_requests", quantity: found?.quantity ?? 0 };
 }

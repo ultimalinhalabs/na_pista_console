@@ -154,7 +154,7 @@ describe("Permissions", () => {
     render(<PermissionsPage />);
     expect(screen.getByText("O teu papel: Gestor")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Na Pista" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "UL Platform (organização)" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Controlo da organização (Na Pista)" })).toBeInTheDocument();
     expect(screen.getAllByLabelText("permitido").length).toBeGreaterThan(0);
     expect(screen.getAllByLabelText("não permitido").length).toBeGreaterThan(0);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();

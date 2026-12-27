@@ -24,7 +24,7 @@ function supportedTimezones(): string[] {
   }
 }
 
-/** Organization profile — a UL Platform resource (name/slug/id). Editable with the Platform's organization.update (OWNER/ADMIN). */
+/** Organization profile — managed directly in Na Pista (`PATCH /v1/organizations/:id`, OWNER/ADMIN). */
 function OrganizationProfile({ organizationId, canEdit }: { organizationId: string; canEdit: boolean }) {
   const organization = useAsync(() => getOrganization(organizationId), [organizationId]);
   const [name, setName] = useState("");
@@ -134,7 +134,7 @@ export default function OrganizationSettingsPage() {
 
   return (
     <div>
-      <PageHeader title="Organização" description="Dados da organização na UL Platform e configuração operacional da Na Pista." breadcrumbs={[{ label: "Definições" }, { label: "Organização" }]} />
+      <PageHeader title="Organização" description="Dados da organização e configuração operacional no Na Pista." breadcrumbs={[{ label: "Definições" }, { label: "Organização" }]} />
 
       <Section title="Perfil">
         <OrganizationProfile organizationId={params.organizationId} canEdit={platformRoleCan(roleKey, "organization.update")} />

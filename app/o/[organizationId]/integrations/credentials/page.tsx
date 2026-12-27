@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { useSession } from "../../../../../lib/session/SessionContext";
 import { platformRoleCan } from "../../../../../lib/platformPermissions";
-import { createApiKey, listApiKeys, listApplicationScopes, NA_PISTA_APPLICATION, revokeApiKey, type ApiKey, type CreatedApiKey } from "../../../../../lib/api/platform";
+import { createApiKey, listApiKeys, listApplicationScopes, revokeApiKey, type ApiKey, type CreatedApiKey } from "../../../../../lib/api/platform";
 import { groupScopes } from "../../../../../lib/integration/scopes";
 import { useAsync } from "../../../../../lib/useAsync";
 import { statusInfo } from "../../../../../lib/status";
@@ -19,7 +19,17 @@ import { Field } from "../../../../../components/ui/Form";
 import { useToast } from "../../../../../components/ui/Toast";
 
 function withoutSecret(key: CreatedApiKey): ApiKey {
-  return { id: key.id, application: key.application, organizationId: key.organizationId, status: key.status, createdAt: key.createdAt, expiresAt: key.expiresAt, revokedAt: key.revokedAt, scopes: key.scopes };
+  return {
+    id: key.id,
+    organizationId: key.organizationId,
+    name: key.name,
+    status: key.status,
+    createdAt: key.createdAt,
+    updatedAt: key.updatedAt,
+    expiresAt: key.expiresAt,
+    revokedAt: key.revokedAt,
+    scopes: key.scopes,
+  };
 }
 
 function formatDate(iso: string | null, timezone: string | null) {
@@ -28,14 +38,10 @@ function formatDate(iso: string | null, timezone: string | null) {
 }
 
 /**
- * F29 Credentials — UL Platform API keys of this organization for the
- * NA_PISTA application. List/create/revoke through the real Platform API
- * (read: OWNER/ADMIN, manage: OWNER — the Platform enforces it). The
- * secret exists only in the create response: it is shown once in a
- * dialog, never stored by this UI (no state survives closing the dialog,
- * nothing is written to storage). No "last used" (the Platform
- * deliberately does not track it) and no per-environment keys (keys are
- * not environment-scoped) — both stated, not faked.
+ * Standalone Na Pista Credentials (`npk_<id>.<secret>`).
+ * List/create/revoke directly against Na Pista API (`/v1/organizations/:id/api-keys`).
+ * The plaintext token exists only in the create response: shown once in a dialog,
+ * never stored in storage or in the list state.
  */
 export default function CredentialsPage() {
   const params = useParams<{ organizationId: string }>();
@@ -47,7 +53,7 @@ export default function CredentialsPage() {
   const tz = useOrganizationTimezone(org);
   const toast = useToast();
 
-  const keys = useAsync(async () => (await listApiKeys(org)).filter((k) => k.application === NA_PISTA_APPLICATION), [org], { enabled: canRead });
+  const keys = useAsync(() => listApiKeys(org), [org], { enabled: canRead });
   const scopes = useAsync(listApplicationScopes, []);
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<CreatedApiKey | null>(null);
@@ -57,7 +63,7 @@ export default function CredentialsPage() {
     return (
       <div>
         <PageHeader title="Credenciais" breadcrumbs={[{ label: "Integrações", href: `/o/${org}/integrations` }, { label: "Credenciais" }]} />
-        <PermissionDenied action="Só Proprietários e Administradores podem ver as credenciais desta organização (permissão api_key.read da UL Platform)." />
+        <PermissionDenied action="Só Proprietários e Administradores podem ver as credenciais desta organização (permissão api_key.read)." />
       </div>
     );
   }
@@ -66,7 +72,7 @@ export default function CredentialsPage() {
     <div>
       <PageHeader
         title="Credenciais"
-        description="Credenciais de serviço para integrações (a tua própria interface, automações). Cada credencial pertence só a esta organização."
+        description="Credenciais de serviço locais (npk_) para integrações, websites externos e automações. Cada credencial pertence exclusivamente a esta organização."
         breadcrumbs={[{ label: "Integrações", href: `/o/${org}/integrations` }, { label: "Credenciais" }]}
         actions={
           canManage ? (
@@ -92,7 +98,8 @@ export default function CredentialsPage() {
             rowKey={(k) => k.id}
             empty={{ title: "Ainda não existem credenciais.", description: canManage ? "Cria uma credencial com catalog.read/catalog.write para ligar a tua própria interface." : undefined }}
             columns={[
-              { key: "id", header: "Identificador", cell: (k) => <code className="mono">ulk_{k.id.slice(0, 8)}…</code> },
+              { key: "name", header: "Nome", wrap: true, cell: (k) => <strong>{k.name}</strong> },
+              { key: "id", header: "Identificador", cell: (k) => <code className="mono">npk_{k.id.slice(0, 8)}…</code> },
               { key: "status", header: "Estado", cell: (k) => <Badge tone={statusInfo("credential", k.status).tone}>{statusInfo("credential", k.status).label}</Badge> },
               { key: "scopes", header: "Âmbitos", wrap: true, cell: (k) => (k.scopes.length ? k.scopes.map((s) => <code key={s} className="mono" style={{ marginRight: 6 }}>{s}</code>) : <span className="subtle">nenhum</span>) },
               { key: "created", header: "Criada", cell: (k) => formatDate(k.createdAt, tz.timezone) },
@@ -112,12 +119,11 @@ export default function CredentialsPage() {
           />
         )}
         <p className="result-limit">
-          Último uso: não disponível (a UL Platform não regista a última utilização das credenciais). Ambiente: as credenciais não estão associadas a um ambiente —
-          valem para a API a que forem apresentadas.
+          Cada credencial é guardada apenas sob a forma de hash SHA-256 na base de dados do Na Pista e é válida apenas nesta instância e para esta organização.
         </p>
       </Section>
 
-      <Section title="Âmbitos (scopes)" description="Lista real de âmbitos que a UL Platform permite para credenciais da Na Pista, com o que cada um desbloqueia na Na Pista API.">
+      <Section title="Âmbitos (scopes)" description="Lista de âmbitos suportados pelas credenciais do Na Pista e o que cada um desbloqueia na API.">
         {scopes.error ? (
           <ErrorNotice error={scopes.error} />
         ) : !scopes.data ? (
@@ -151,8 +157,7 @@ export default function CredentialsPage() {
           onCreated={(key) => {
             setCreating(false);
             setCreated(key);
-            // The list keeps metadata only — the secret lives solely in the one-time dialog state.
-            keys.setData([...(keys.data ?? []), withoutSecret(key)]);
+            keys.setData([withoutSecret(key), ...(keys.data ?? [])]);
           }}
         />
       )}
@@ -171,8 +176,8 @@ export default function CredentialsPage() {
         {created && (
           <div className="stack-sm">
             <div className="secret-box">
-              <code data-testid="credential-secret">{created.secret}</code>
-              <CopyButton value={created.secret} />
+              <code data-testid="credential-secret">{created.token}</code>
+              <CopyButton value={created.token} />
             </div>
             <span className="subtle" style={{ fontSize: 12 }}>
               Usa-o como <code className="mono">Authorization: Bearer &lt;segredo&gt;</code>. Âmbitos: {created.scopes.join(", ") || "nenhum"}.
@@ -193,19 +198,13 @@ export default function CredentialsPage() {
           keys.setData((keys.data ?? []).map((k) => (k.id === updated.id ? { ...k, ...updated } : k)));
           toast.success("Credencial revogada.");
         }}
-      >
-        {revoking && revoking.scopes.some((s) => s === "usage.write" || s === "event.publish") && (
-          <Alert tone="warning" title="Credencial de plataforma">
-            Esta credencial tem âmbitos usados pelo próprio servidor Na Pista para falar com a UL Platform (subscrição/utilização). Se for a credencial registada no servidor, os
-            módulos desta organização deixam de responder até ser registada outra.
-          </Alert>
-        )}
-      </ConfirmDialog>
+      />
     </div>
   );
 }
 
 function CreateCredentialDialog({ organizationId, availableScopes, onClose, onCreated }: { organizationId: string; availableScopes: string[]; onClose: () => void; onCreated: (key: CreatedApiKey) => void }) {
+  const [name, setName] = useState("");
   const [selected, setSelected] = useState<string[]>(["catalog.read"]);
   const [expiresAt, setExpiresAt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -216,7 +215,13 @@ function CreateCredentialDialog({ organizationId, availableScopes, onClose, onCr
     setBusy(true);
     setError(null);
     try {
-      onCreated(await createApiKey(organizationId, { scopes: selected, ...(expiresAt ? { expiresAt: new Date(`${expiresAt}T23:59:59Z`).toISOString() } : {}) }));
+      onCreated(
+        await createApiKey(organizationId, {
+          name: name.trim(),
+          scopes: selected,
+          ...(expiresAt ? { expiresAt: new Date(`${expiresAt}T23:59:59Z`).toISOString() } : {}),
+        }),
+      );
     } catch (err) {
       setError(err);
     } finally {
@@ -225,8 +230,11 @@ function CreateCredentialDialog({ organizationId, availableScopes, onClose, onCr
   }
 
   return (
-    <Modal open onClose={onClose} title="Nova credencial" description="Escolhe só os âmbitos de que a integração precisa (menor privilégio).">
+    <Modal open onClose={onClose} title="Nova credencial" description="Escolhe um nome identificativo e apenas os âmbitos de que a integração precisa (menor privilégio).">
       <form onSubmit={submit}>
+        <Field label="Nome da credencial">
+          <input id="credential-name" className="input" required maxLength={120} placeholder="Ex.: Storefront / Website" value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
         <fieldset style={{ border: 0, padding: 0, margin: "0 0 var(--np-space-3)" }}>
           <legend className="muted" style={{ fontSize: 13, marginBottom: 6 }}>
             Âmbitos
@@ -251,7 +259,7 @@ function CreateCredentialDialog({ organizationId, availableScopes, onClose, onCr
           <Button onClick={onClose} disabled={busy}>
             Cancelar
           </Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={selected.length === 0}>
+          <Button type="submit" variant="primary" loading={busy} disabled={selected.length === 0 || name.trim().length === 0}>
             Criar credencial
           </Button>
         </div>

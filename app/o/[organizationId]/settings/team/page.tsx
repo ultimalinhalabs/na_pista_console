@@ -23,11 +23,11 @@ type PendingChange =
   | { kind: "remove"; member: OrganizationMember };
 
 /**
- * F29 Team — the organization's UL Platform memberships (read: every
- * member; change role/status/remove: OWNER/ADMIN — the Platform enforces
- * it, including "never leave the organization without an active owner").
- * Adding members: by email invitation (ul-platform migration 0025,
- * `membership.create`) — the person accepts in their Última Linha account.
+ * Standalone Team — organization memberships managed directly in Na Pista
+ * (read: every member; change role/status/remove: OWNER/ADMIN — the server
+ * enforces it, including "never leave the organization without an active owner").
+ * Adding members: by email invitation (`membership.create`) — the person accepts
+ * directly inside Na Pista Console at `/invitations`.
  */
 export default function TeamPage() {
   const params = useParams<{ organizationId: string }>();
@@ -87,7 +87,7 @@ export default function TeamPage() {
 
   return (
     <div>
-      <PageHeader title="Equipa" description="Membros desta organização e respectivos papéis na UL Platform." breadcrumbs={[{ label: "Definições" }, { label: "Equipa" }]} />
+      <PageHeader title="Equipa" description="Membros desta organização e respectivos papéis no Na Pista." breadcrumbs={[{ label: "Definições" }, { label: "Equipa" }]} />
       {!canUpdate && (
         <Alert tone="info" title="Só leitura">
           Apenas Proprietários e Administradores podem convidar membros, alterar papéis ou remover membros.

@@ -31,7 +31,7 @@ export default function CustomersPage() {
   return (
     <ListPage
       title="Clientes"
-      description="As pessoas e entidades que o negócio serve. Não precisam de conta na UL Platform."
+      description="As pessoas e entidades que o negócio serve. Não precisam de conta de utilizador no Na Pista."
       moduleName="Clientes"
       primaryAction={
         canCreate ? (

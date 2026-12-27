@@ -48,6 +48,20 @@ const STATUS: Record<string, Record<string, { label: string; tone: BadgeTone }>>
     ADJUSTMENT_IN: { label: "Ajuste +", tone: "gold" },
     ADJUSTMENT_OUT: { label: "Ajuste −", tone: "warning" },
   },
+  subscription: {
+    PENDING: { label: "Pendente", tone: "warning" },
+    TRIALING: { label: "Período experimental", tone: "gold" },
+    ACTIVE: { label: "Activa", tone: "success" },
+    PAST_DUE: { label: "Em atraso", tone: "warning" },
+    SUSPENDED: { label: "Suspensa", tone: "danger" },
+    CANCELED: { label: "Cancelada", tone: "neutral" },
+    EXPIRED: { label: "Expirada", tone: "neutral" },
+  },
+  organization: {
+    ACTIVE: { label: "Activa", tone: "success" },
+    SUSPENDED: { label: "Suspensa", tone: "danger" },
+    ARCHIVED: { label: "Arquivada", tone: "neutral" },
+  },
 };
 
 export type StatusDomain = keyof typeof STATUS;

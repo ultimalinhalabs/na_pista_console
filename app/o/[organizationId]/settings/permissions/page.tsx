@@ -26,7 +26,9 @@ const PLATFORM: { permission: string; label: string }[] = [
   { permission: "membership.read", label: "Ver equipa" },
   { permission: "membership.update", label: "Alterar papéis e estado de membros" },
   { permission: "organization.update", label: "Alterar nome da organização" },
-  { permission: "usage.read", label: "Ver utilização e subscrição" },
+  { permission: "subscription.read", label: "Ver plano e subscrição" },
+  { permission: "subscription.manage", label: "Aderir e cancelar subscrição" },
+  { permission: "usage.read", label: "Ver utilização da API" },
   { permission: "api_key.read", label: "Ver credenciais" },
   { permission: "api_key.manage", label: "Criar e revogar credenciais" },
   { permission: "webhook.read", label: "Ver webhooks" },
@@ -52,8 +54,8 @@ export default function PermissionsPage() {
     <div>
       <PageHeader title="Permissões" description="O que cada papel pode fazer nesta organização." breadcrumbs={[{ label: "Definições" }, { label: "Permissões" }]} />
       <Alert tone="info" title={`O teu papel: ${roleKey ? ROLE_LABELS[roleKey] ?? roleKey : "—"}`}>
-        Esta tabela é informativa. As permissões são sempre verificadas pelos servidores em cada pedido — esconder um botão na Consola nunca substitui essa verificação. Os papéis são
-        fixos (definidos pela UL Platform); integrações usam âmbitos em vez de papéis.
+        Esta tabela é informativa. As permissões são sempre verificadas pelo servidor Na Pista em cada pedido — esconder um botão na Consola nunca substitui essa verificação. Os papéis
+        são fixos; integrações usam âmbitos (<code className="mono">scopes</code>) em vez de papéis.
       </Alert>
 
       <Section title="Na Pista">
@@ -92,10 +94,10 @@ export default function PermissionsPage() {
         </div>
       </Section>
 
-      <Section title="UL Platform (organização)">
+      <Section title="Controlo da organização (Na Pista)">
         <div className="table-wrap">
           <table>
-            <caption className="sr-only">Permissões da UL Platform por papel</caption>
+            <caption className="sr-only">Permissões de gestão da organização por papel</caption>
             <thead>
               <tr>
                 <th scope="col">Capacidade</th>

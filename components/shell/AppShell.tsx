@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { SESSION_EXPIRED_EVENT } from "../../lib/api/errors";
 import { getOrganizationModules } from "../../lib/api/modules";
+import { MODULES_CHANGED_EVENT } from "../../lib/entitlementLabels";
 import type { PlatformIdentity, PlatformMembership } from "../../lib/api/platformClient";
 import type { OrganizationModules } from "../../lib/api/types";
 import { activeNavPath, visibleNav } from "../../lib/navigation";
@@ -89,6 +90,9 @@ function OrganizationSwitcher({ current, memberships }: { current: PlatformMembe
       ))}
       {others.length === 0 && <div className="dropdown-label">Não pertences a outras organizações.</div>}
       <div className="dropdown-separator" />
+      <button type="button" role="menuitem" className="dropdown-item" onClick={() => router.push("/?new=1")}>
+        + Criar organização
+      </button>
       <button type="button" role="menuitem" className="dropdown-item" onClick={() => router.push("/")}>
         Ver todas as organizações
       </button>
@@ -96,10 +100,20 @@ function OrganizationSwitcher({ current, memberships }: { current: PlatformMembe
   );
 }
 
-function UserMenu({ email, onSignOut }: { email?: string; onSignOut: () => void }) {
+function UserMenu({ email, isPlatformAdmin, onSignOut }: { email?: string; isPlatformAdmin?: boolean; onSignOut: () => void }) {
+  const router = useRouter();
   return (
     <Dropdown label="Menu do utilizador" trigger={<span className="truncate" style={{ maxWidth: 180 }}>{email ?? "Conta"}</span>}>
       {email && <div className="dropdown-label">Sessão iniciada como {email}</div>}
+      <div className="dropdown-separator" />
+      <button type="button" role="menuitem" className="dropdown-item" onClick={() => router.push("/invitations")}>
+        Convites pendentes
+      </button>
+      {isPlatformAdmin && (
+        <button type="button" role="menuitem" className="dropdown-item" onClick={() => router.push("/admin")}>
+          Administração da Plataforma
+        </button>
+      )}
       <div className="dropdown-separator" />
       <button type="button" role="menuitem" className="dropdown-item" onClick={onSignOut}>
         Terminar sessão
@@ -130,7 +144,15 @@ export function AppShell({
   const [commandOpen, setCommandOpen] = useState(false);
   const router = useRouter();
   // ADR-070: hide modules the plan does not enable. Unknown (loading/error) → role filter only; the API stays the authority.
-  const { data: modules } = useAsync(() => getOrganizationModules(organizationId), [organizationId]);
+  const { data: modules, reload: reloadModules } = useAsync(() => getOrganizationModules(organizationId), [organizationId]);
+
+  useEffect(() => {
+    const onModulesChanged = () => {
+      void reloadModules();
+    };
+    window.addEventListener(MODULES_CHANGED_EVENT, onModulesChanged);
+    return () => window.removeEventListener(MODULES_CHANGED_EVENT, onModulesChanged);
+  }, [reloadModules]);
 
   useEffect(() => {
     async function onExpired() {
@@ -163,9 +185,20 @@ export function AppShell({
             <span className="kbd">{isMac ? "⌘" : "Ctrl"} K</span>
           </button>
           <span className="spacer" />
-          <UserMenu email={identity.email} onSignOut={onSignOut} />
+          {identity.isPlatformAdmin && (
+            <Link href="/admin" className="badge badge-gold">
+              Administração
+            </Link>
+          )}
+          <UserMenu email={identity.email} isPlatformAdmin={identity.isPlatformAdmin} onSignOut={onSignOut} />
         </header>
         <main className="shell-content" id="conteudo">
+          {membership.organization?.status === "suspended" && (
+            <div className="alert alert-danger" role="alert">
+              <div className="alert-title">Organização suspensa</div>
+              <div className="alert-body">Esta organização está suspensa pela administração da plataforma. As operações podem estar bloqueadas até reactivação.</div>
+            </div>
+          )}
           {children}
         </main>
       </div>

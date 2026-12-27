@@ -38,8 +38,23 @@ async function requestNaPista(method: string, path: string, body?: unknown): Pro
   return res.json();
 }
 
+export const NA_PISTA_API_URL = BASE ?? "";
+
 export async function callNaPista<T>(method: string, path: string, body?: unknown): Promise<T> {
   const json = await requestNaPista(method, path, body);
+  return json.data as T;
+}
+
+/** Unauthenticated public Na Pista endpoint (e.g. GET /v1/plans). */
+export async function callNaPistaPublic<T>(method: string, path: string): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { accept: "application/json" },
+  });
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+  const json = await res.json();
   return json.data as T;
 }
 

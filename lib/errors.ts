@@ -20,6 +20,11 @@ const MESSAGES: Record<string, string> = {
   CONFLICT: "O pedido entra em conflito com o estado actual. Actualiza a página e tenta de novo.",
   ENTITLEMENT_REQUIRED: "A subscrição actual desta organização não inclui este módulo.",
   LIMIT_EXCEEDED: "Foi atingido um limite do plano desta organização.",
+  LAST_OWNER_REQUIRED: "A organização tem de manter pelo menos um Proprietário activo.",
+  INVALID_SUBSCRIPTION_STATE: "Esta acção não é válida para o estado actual da subscrição.",
+  ORGANIZATION_SUSPENDED: "Esta organização encontra-se suspensa. Contacta o suporte do Na Pista.",
+  ACCOUNT_DISABLED: "Esta conta foi desactivada. Contacta o suporte do Na Pista.",
+  STANDALONE_MODE_REQUIRED: "Este servidor não está configurado em modo autónomo (NA_PISTA_AUTHORITY_MODE=standalone).",
   // Team invitations (ul-platform 0025)
   ALREADY_MEMBER: "Esta pessoa já é membro da organização.",
   INVITATION_PENDING: "Já existe um convite pendente para este email. Revoga-o para enviar outro.",

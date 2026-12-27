@@ -27,7 +27,7 @@ export interface ApiEndpoint {
   summary: string;
   /** Na Pista permission checked for human members */
   permission: string;
-  /** UL Platform service scope(s) for service credentials — several = any one of them is enough (Na Pista ADR-072/073). */
+  /** Service scope(s) for local `npk_` service credentials — several = any one of them is enough (Na Pista ADR-072/078). */
   scope: string | string[];
   query?: ApiField[];
   body?: ApiField[];
@@ -109,7 +109,7 @@ export const API_MODULES: ApiModule[] = [
   {
     id: "customers",
     name: "Clientes",
-    description: "Clientes de negócio da organização (não são utilizadores da UL Platform). Arquivar = DELETE.",
+    description: "Clientes de negócio da organização (não precisam de conta de utilizador). Arquivar = DELETE.",
     endpoints: [
       { id: "customers.list", method: "GET", path: `${ORG}/customers`, summary: "Listar clientes", permission: "customers.read", scope: "customer.read", query: [status("ACTIVE | ARCHIVED"), qField, limit()], success: "200 Customer[]" },
       {
@@ -202,7 +202,7 @@ export const API_MODULES: ApiModule[] = [
   {
     id: "professionals",
     name: "Profissionais",
-    description: "Quem presta os serviços (não são utilizadores da UL Platform). A associação a serviços define quem pode fazer o quê.",
+    description: "Quem presta os serviços (não precisam de conta de utilizador). A associação a serviços define quem pode fazer o quê.",
     endpoints: [
       { id: "professionals.list", method: "GET", path: `${ORG}/professionals`, summary: "Listar profissionais", permission: "professionals.read", scope: "catalog.read", query: [status("ACTIVE | ARCHIVED"), qField, { name: "serviceId", type: "uuid", description: "só quem está associado a este serviço" }, limit()], success: "200 Professional[]" },
       { id: "professionals.create", method: "POST", path: `${ORG}/professionals`, summary: "Criar profissional", permission: "professionals.create", scope: "catalog.write", body: [{ name: "name", type: "string 1..200", required: true }, { name: "description", type: "string ≤2000" }, { name: "phone", type: "string" }, { name: "email", type: "email" }], success: "201 Professional" },
@@ -263,7 +263,7 @@ export const COMMON_ERRORS: { status: number; code: string; meaning: string }[] 
   { status: 403, code: "ENTITLEMENT_REQUIRED", meaning: "A subscrição da organização não inclui o módulo (catalog.enabled)." },
   { status: 404, code: "NOT_FOUND", meaning: "Recurso inexistente ou de outra organização (nunca revela qual)." },
   { status: 409, code: "CONFLICT", meaning: "Conflito com o estado actual." },
-  { status: 503, code: "UPSTREAM_UNAVAILABLE", meaning: "UL Platform ou base de dados indisponível — falha fechada, tentar de novo." },
+  { status: 503, code: "UPSTREAM_UNAVAILABLE", meaning: "Base de dados ou serviço dependente indisponível — falha fechada, tentar de novo." },
   { status: 500, code: "INTERNAL_ERROR", meaning: "Erro inesperado; nunca inclui SQL nem detalhes internos. Guardar o X-Request-Id." },
 ];
 

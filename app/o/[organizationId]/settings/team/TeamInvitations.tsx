@@ -13,18 +13,19 @@ import { Button } from "../../../../../components/ui/Button";
 import { ConfirmDialog } from "../../../../../components/ui/Overlay";
 import { useToast } from "../../../../../components/ui/Toast";
 
-/** Where the invited person accepts (UL Client). No secret in it: the invitation is bound to the invited, verified email. */
-export function invitationsUrl(): string | null {
-  const base = process.env.NEXT_PUBLIC_UL_CLIENT_URL?.replace(/\/+$/, "");
-  return base ? `${base}/app/invitations` : null;
+/** Where the invited person accepts inside Na Pista Console. No secret in it: bound to the invited, verified email. */
+export function invitationsUrl(): string {
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return `${window.location.origin}/invitations`;
+  }
+  return "/invitations";
 }
 
 /**
- * ul-platform migration 0025 — invite by email (F29 gap closed). Shown to
- * members with `membership.create` (OWNER/ADMIN); only an OWNER may invite
- * an OWNER (the Platform enforces it). The person accepts in their Última
- * Linha account with that email; a pending invitation takes a place under
- * the plan's member limit (409 LIMIT_EXCEEDED when full).
+ * Standalone invitations — invite by email. Shown to members with `membership.create`
+ * (OWNER/ADMIN); only an OWNER may invite an OWNER (the server enforces it).
+ * The person accepts directly inside Na Pista Console (`/invitations`) with that email;
+ * a pending invitation counts toward the plan's member limit (409 LIMIT_EXCEEDED when full).
  */
 export function TeamInvitations({ organizationId, roleKey }: { organizationId: string; roleKey: string | undefined }) {
   const invitations = useAsync(() => listInvitations(organizationId), [organizationId]);
@@ -46,7 +47,7 @@ export function TeamInvitations({ organizationId, roleKey }: { organizationId: s
       const created = await createInvitation(organizationId, { email: email.trim(), roleKey: inviteRole });
       invitations.setData([created, ...(invitations.data ?? [])]);
       setEmail("");
-      toast.success(`Convite criado para ${created.email}. Avisa a pessoa para o aceitar${acceptAt ? ` em ${acceptAt}` : " na sua conta Última Linha"}.`);
+      toast.success(`Convite criado para ${created.email}. Avisa a pessoa para o aceitar em ${acceptAt} no Na Pista.`);
     } catch (error) {
       setFormError(describeError(error));
     } finally {
@@ -65,8 +66,8 @@ export function TeamInvitations({ organizationId, roleKey }: { organizationId: s
       title="Convidar membro"
       description={
         <>
-          A pessoa aceita o convite na sua conta Última Linha{acceptAt ? <> (<span className="break-all">{acceptAt}</span>)</> : null}, com sessão iniciada neste email, depois de o
-          confirmar. O convite expira ao fim de 7 dias e ocupa um lugar no limite de utilizadores do plano enquanto estiver pendente.
+          A pessoa aceita o convite directamente no Na Pista (<span className="break-all">{acceptAt}</span>), com sessão iniciada neste email. O convite expira ao fim de 7 dias e
+          ocupa um lugar no limite de utilizadores do plano enquanto estiver pendente.
         </>
       }
     >

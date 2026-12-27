@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useSession } from "../../../../lib/session/SessionContext";
 import { platformRoleCan } from "../../../../lib/platformPermissions";
-import { PLATFORM_API_URL } from "../../../../lib/api/platformClient";
+import { NA_PISTA_API_URL } from "../../../../lib/api/naPistaClient";
 import { getApiRequestUsage } from "../../../../lib/api/platform";
 import { API_MODULES, scopesOf, type ApiEndpoint } from "../../../../lib/integration/apiCatalog";
 import { useAsync } from "../../../../lib/useAsync";
@@ -13,14 +13,11 @@ import { PageHeader, Section } from "../../../../components/patterns/Page";
 import { CopyButton, DataTable, DetailList, Stat } from "../../../../components/ui/Data";
 import { Alert, ErrorNotice } from "../../../../components/ui/Feedback";
 
-const NA_PISTA_API_URL = process.env.NEXT_PUBLIC_NA_PISTA_API_URL ?? "";
-
 /**
- * F29 Integration Center — "how do I build my own UI on Na Pista?" Every
- * value shown here is real: the API base URL this Console itself uses, the
- * organization id, the actual auth model (verified in na-pista
- * middleware/authenticate.ts), the module/scope map derived from the
- * backend routes, and the real `api_requests` meter. No secrets.
+ * Standalone Na Pista Integration Center — "how do I build my own UI on Na Pista?"
+ * Every value shown here is real: the API base URL this Console itself uses, the
+ * organization id, the actual auth model (`npk_` keys or user JWT), the module/scope
+ * map derived from backend routes, and the local `api_requests` meter. No secrets.
  */
 /** The distinct scopes a set of endpoints accepts (alternatives included), as code chips; "—" when none. */
 function scopeCell(endpoints: ApiEndpoint[]) {
@@ -73,8 +70,8 @@ export default function IntegrationsPage() {
                   </span>
                 ),
               },
-              { label: "UL Platform API", value: <code className="mono break-all">{PLATFORM_API_URL || "não configurado"}</code> },
-              { label: "Ambiente", value: <Link href={`${base}/environments`}>Ver ambientes declarados na plataforma</Link> },
+              { label: "Contrato OpenAPI", value: <code className="mono break-all">{NA_PISTA_API_URL ? `${NA_PISTA_API_URL}/openapi.json` : "não configurado"}</code> },
+              { label: "Ambiente", value: <Link href={`${base}/environments`}>Ver detalhes deste ambiente</Link> },
             ]}
           />
         </div>
@@ -92,7 +89,7 @@ export default function IntegrationsPage() {
           <div className="card stack-sm">
             <strong>Integrações (serviços)</strong>
             <span className="muted" style={{ fontSize: 13 }}>
-              Credencial de serviço <code className="mono">ulk_&lt;id&gt;.&lt;segredo&gt;</code> da aplicação Na Pista, criada em <Link href={`${base}/credentials`}>Credenciais</Link>, só com os
+              Credencial de serviço <code className="mono">npk_&lt;id&gt;.&lt;segredo&gt;</code> criada em <Link href={`${base}/credentials`}>Credenciais</Link>, só com os
               âmbitos de que precisa: <code className="mono">catalog.*</code> (catálogo, stock, agenda), <code className="mono">customer.*</code>, <code className="mono">order.*</code> e{" "}
               <code className="mono">appointment.*</code> (dados pessoais). Para uma interface de cliente:{" "}
               <code className="mono">catalog.read</code>, <code className="mono">customer.create</code> e <code className="mono">order.create</code>. Só funciona para esta organização;
@@ -122,7 +119,7 @@ export default function IntegrationsPage() {
       </Section>
 
       {platformRoleCan(roleKey, "usage.read") && (
-        <Section title="Utilização" description="Medidor api_requests registado na UL Platform. A Na Pista regista uma unidade por cada operação de escrita concluída (não por leitura).">
+        <Section title="Utilização" description="Medidor local api_requests registado no Na Pista. É contabilizada uma unidade por cada operação de escrita concluída (não por leitura).">
           {usage.error ? (
             <ErrorNotice error={usage.error} />
           ) : (
@@ -134,7 +131,8 @@ export default function IntegrationsPage() {
       )}
 
       <Alert tone="info" title="Eventos (webhooks)">
-        A Na Pista ainda não publica eventos de negócio — a publicação está planeada (ADR-050). Podes preparar endpoints em <Link href={`${base}/webhooks`}>Webhooks</Link>.
+        A publicação autónoma de eventos de negócio (outbox transaccional e webhooks) está planeada para a fase seguinte (ADR-050). Consulta o estado em{" "}
+        <Link href={`${base}/webhooks`}>Webhooks</Link>.
       </Alert>
     </div>
   );

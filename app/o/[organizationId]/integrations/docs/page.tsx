@@ -139,7 +139,7 @@ export default function ApiDocsPage() {
             <strong>Autenticação</strong>
             <span className="muted" style={{ fontSize: 13 }}>
               <code className="mono">Authorization: Bearer &lt;token&gt;</code> — token de sessão de um utilizador (permissões pelo papel) ou credencial de serviço{" "}
-              <code className="mono">ulk_&lt;id&gt;.&lt;segredo&gt;</code> (âmbitos <code className="mono">catalog.read</code>/<code className="mono">catalog.write</code>). O módulo tem de
+              <code className="mono">npk_&lt;id&gt;.&lt;segredo&gt;</code> (âmbitos <code className="mono">catalog.read</code>/<code className="mono">catalog.write</code>). O módulo tem de
               estar activo na subscrição (<code className="mono">catalog.enabled</code>).
             </span>
           </div>

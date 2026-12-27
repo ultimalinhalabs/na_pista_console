@@ -2,19 +2,21 @@
 
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ExternalLink, MapPin, Plus } from "lucide-react";
+import { ExternalLink, MapPin, Plus, Trash2, Truck } from "lucide-react";
 import { useSession } from "../../../../lib/session/SessionContext";
 import { roleCan } from "../../../../lib/permissions";
 import {
   getStorefront,
+  getStorefrontLogistics,
   listStorefrontLocations,
   listStorefrontMedia,
   removeStorefrontMedia,
   uploadStorefrontMedia,
   upsertStorefront,
   upsertStorefrontLocation,
+  upsertStorefrontLogistics,
 } from "../../../../lib/api/storefront";
-import type { FulfillmentMethod, StorefrontLocation } from "../../../../lib/api/types";
+import type { FulfillmentMethod, LogisticsPolicy, StorefrontLocation } from "../../../../lib/api/types";
 import { slugify } from "../../../../lib/slug";
 import { statusInfo } from "../../../../lib/status";
 import { useAsync } from "../../../../lib/useAsync";
@@ -47,6 +49,7 @@ export default function StorefrontPage() {
   const sf = useAsync(() => getStorefront(org), [org], { enabled: canRead });
   const media = useAsync(() => listStorefrontMedia(org), [org], { enabled: canRead });
   const locations = useAsync(() => listStorefrontLocations(org), [org], { enabled: canRead });
+  const logistics = useAsync(() => getStorefrontLogistics(org), [org], { enabled: canRead });
 
   const [name, setName] = useState("");
   const [handle, setHandle] = useState("");
@@ -129,7 +132,7 @@ export default function StorefrontPage() {
         },
       });
       sf.setData(updated);
-      await Promise.all([media.reload(), locations.reload()]);
+      await Promise.all([media.reload(), locations.reload(), logistics.reload()]);
       toast.success("Configuração da Loja Online guardada.");
     } catch (err) {
       setSaveError(err);
@@ -319,6 +322,24 @@ export default function StorefrontPage() {
                   },
                   { key: "phone", header: "Telefone", cell: (l) => l.phone ?? "—" },
                   {
+                    key: "geo",
+                    header: "Coordenadas / Morada",
+                    cell: (l) => (
+                      <div className="stack-sm" style={{ gap: 2 }}>
+                        <span>{l.address ?? "—"}</span>
+                        {l.latitude != null && l.longitude != null ? (
+                          <code className="mono subtle" style={{ fontSize: 11 }}>
+                            {l.latitude.toFixed(4)}, {l.longitude.toFixed(4)}
+                          </code>
+                        ) : (
+                          <span className="subtle" style={{ fontSize: 11 }}>
+                            Sem GPS (necessário para cálculo de frete)
+                          </span>
+                        )}
+                      </div>
+                    ),
+                  },
+                  {
                     key: "status",
                     header: "Estado",
                     cell: (l) => <Badge tone={l.status === "ACTIVE" ? "success" : "neutral"}>{l.status === "ACTIVE" ? "Activo" : "Inactivo"}</Badge>,
@@ -335,6 +356,27 @@ export default function StorefrontPage() {
                       ) : null,
                   },
                 ]}
+              />
+            )}
+          </Section>
+
+          <Section
+            title="Políticas de Entrega e Motor de Frete"
+            description="Define as regras internas de entrega ao domicílio: faixas de distância, tarifa por quilómetro, raio máximo e entrega grátis (usadas automaticamente no checkout)."
+          >
+            {!sf.data ? (
+              <Alert tone="info">Guarda primeiro a configuração da loja para configurar o motor de frete.</Alert>
+            ) : logistics.error ? (
+              <ErrorNotice error={logistics.error} />
+            ) : (
+              <LogisticsPolicyEditor
+                organizationId={org}
+                policy={logistics.data ?? null}
+                canEdit={canEdit}
+                onSaved={(saved) => {
+                  logistics.setData(saved);
+                  toast.success("Política de frete guardada.");
+                }}
               />
             )}
           </Section>
@@ -376,6 +418,9 @@ function LocationModal({
   const [slug, setSlug] = useState(location?.slug ?? "");
   const [slugEdited, setSlugEdited] = useState(!isNew);
   const [phone, setPhone] = useState(location?.phone ?? "");
+  const [address, setAddress] = useState(location?.address ?? "");
+  const [latitude, setLatitude] = useState(location?.latitude != null ? String(location.latitude) : "");
+  const [longitude, setLongitude] = useState(location?.longitude != null ? String(location.longitude) : "");
   const [status, setStatus] = useState<"ACTIVE" | "INACTIVE">(location?.status ?? "ACTIVE");
   const [opens, setOpens] = useState(location?.openingHours[0]?.opens ?? "09:00");
   const [closes, setCloses] = useState(location?.openingHours[0]?.closes ?? "22:00");
@@ -384,6 +429,19 @@ function LocationModal({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const latTrim = latitude.trim().replace(",", ".");
+    const lngTrim = longitude.trim().replace(",", ".");
+    if ((latTrim && !lngTrim) || (!latTrim && lngTrim)) {
+      setError(new Error("Preenche ambas as coordenadas (latitude e longitude) ou deixa ambas em branco."));
+      return;
+    }
+    const latNum = latTrim ? Number(latTrim) : null;
+    const lngNum = lngTrim ? Number(lngTrim) : null;
+    if ((latNum !== null && !Number.isFinite(latNum)) || (lngNum !== null && !Number.isFinite(lngNum))) {
+      setError(new Error("Coordenadas inválidas. Ex.: Latitude -8.8318, Longitude 13.2314."));
+      return;
+    }
+
     setBusy(true);
     setError(null);
     try {
@@ -391,6 +449,9 @@ function LocationModal({
       await upsertStorefrontLocation(organizationId, targetSlug, {
         name: name.trim(),
         phone: phone.trim() || null,
+        address: address.trim() || null,
+        latitude: latNum,
+        longitude: lngNum,
         status,
         position: location?.position ?? nextPosition,
         openingHours: opens && closes ? [{ days: [1, 2, 3, 4, 5, 6, 7], opens, closes }] : [],
@@ -452,6 +513,17 @@ function LocationModal({
             <input className="input" value={closes} onChange={(e) => setCloses(e.target.value)} placeholder="22:00" />
           </Field>
         </div>
+        <Field label="Morada física" hint="Mostrada ao cliente no ponto de atendimento">
+          <input className="input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Ex.: Rua da Maianga, Luanda" />
+        </Field>
+        <div className="grid-2">
+          <Field label="Latitude (GPS)" hint="Ex.: -8.8318">
+            <input className="input mono" inputMode="decimal" value={latitude} onChange={(e) => setLatitude(e.target.value)} placeholder="-8.8318" />
+          </Field>
+          <Field label="Longitude (GPS)" hint="Ex.: 13.2314">
+            <input className="input mono" inputMode="decimal" value={longitude} onChange={(e) => setLongitude(e.target.value)} placeholder="13.2314" />
+          </Field>
+        </div>
         {error ? <ErrorNotice error={error} /> : null}
         <div className="modal-footer">
           <Button onClick={onClose} disabled={busy}>
@@ -463,5 +535,223 @@ function LocationModal({
         </div>
       </form>
     </Modal>
+  );
+}
+
+interface RangeDraft {
+  minKm: string;
+  maxKm: string;
+  fee: string;
+  estimatedDeliveryMinutes: string;
+}
+
+function LogisticsPolicyEditor({
+  organizationId,
+  policy,
+  canEdit,
+  onSaved,
+}: {
+  organizationId: string;
+  policy: LogisticsPolicy | null;
+  canEdit: boolean;
+  onSaved: (p: LogisticsPolicy) => void;
+}) {
+  const [enabled, setEnabled] = useState(policy?.enabled ?? true);
+  const [responsibility, setResponsibility] = useState<"COMPANY" | "PLATFORM">(policy?.deliveryResponsibility ?? "COMPANY");
+  const [baseFee, setBaseFee] = useState(policy?.baseFee ?? "1000.00");
+  const [pricePerKm, setPricePerKm] = useState(policy?.pricePerKm ?? "200.00");
+  const [minimumOrderValue, setMinimumOrderValue] = useState(policy?.minimumOrderValue ?? "");
+  const [freeShippingThreshold, setFreeShippingThreshold] = useState(policy?.freeShippingThreshold ?? "");
+  const [maxRadiusKm, setMaxRadiusKm] = useState(String(policy?.maxRadiusKm ?? 25));
+  const [estimatedDeliveryMinutes, setEstimatedDeliveryMinutes] = useState(String(policy?.estimatedDeliveryMinutes ?? 40));
+  const [roadFactor, setRoadFactor] = useState(String(policy?.roadFactor ?? 1.25));
+  const [ranges, setRanges] = useState<RangeDraft[]>(() =>
+    policy?.ranges.length
+      ? policy.ranges.map((r) => ({
+          minKm: String(r.minKm),
+          maxKm: String(r.maxKm),
+          fee: r.fee,
+          estimatedDeliveryMinutes: r.estimatedDeliveryMinutes ? String(r.estimatedDeliveryMinutes) : "",
+        }))
+      : [
+          { minKm: "0", maxKm: "3", fee: "1000.00", estimatedDeliveryMinutes: "30" },
+          { minKm: "3.01", maxKm: "8", fee: "1500.00", estimatedDeliveryMinutes: "45" },
+        ],
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  useEffect(() => {
+    if (!policy) return;
+    setEnabled(policy.enabled);
+    setResponsibility(policy.deliveryResponsibility);
+    setBaseFee(policy.baseFee);
+    setPricePerKm(policy.pricePerKm);
+    setMinimumOrderValue(policy.minimumOrderValue ?? "");
+    setFreeShippingThreshold(policy.freeShippingThreshold ?? "");
+    setMaxRadiusKm(String(policy.maxRadiusKm));
+    setEstimatedDeliveryMinutes(String(policy.estimatedDeliveryMinutes));
+    setRoadFactor(String(policy.roadFactor));
+    setRanges(
+      policy.ranges.map((r) => ({
+        minKm: String(r.minKm),
+        maxKm: String(r.maxKm),
+        fee: r.fee,
+        estimatedDeliveryMinutes: r.estimatedDeliveryMinutes ? String(r.estimatedDeliveryMinutes) : "",
+      })),
+    );
+  }, [policy]);
+
+  function updateRange(index: number, patch: Partial<RangeDraft>) {
+    setRanges((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+  }
+
+  function addRange() {
+    const last = ranges[ranges.length - 1];
+    const nextMin = last ? Number(last.maxKm) + 0.01 : 0;
+    const nextMax = Math.max(nextMin + 5, 5);
+    setRanges((prev) => [
+      ...prev,
+      { minKm: nextMin.toFixed(2).replace(/\.00$/, ""), maxKm: String(Math.round(nextMax)), fee: "2000.00", estimatedDeliveryMinutes: "50" },
+    ]);
+  }
+
+  function removeRange(index: number) {
+    setRanges((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const saved = await upsertStorefrontLogistics(organizationId, {
+        enabled,
+        deliveryResponsibility: responsibility,
+        baseFee: baseFee.replace(",", ".").trim() || "0.00",
+        pricePerKm: pricePerKm.replace(",", ".").trim() || "0.00",
+        minimumOrderValue: minimumOrderValue.trim() ? minimumOrderValue.replace(",", ".").trim() : null,
+        freeShippingThreshold: freeShippingThreshold.trim() ? freeShippingThreshold.replace(",", ".").trim() : null,
+        maxRadiusKm: Number(maxRadiusKm.replace(",", ".")),
+        estimatedDeliveryMinutes: Number.parseInt(estimatedDeliveryMinutes, 10) || 40,
+        roadFactor: Number(roadFactor.replace(",", ".")) || 1.25,
+        ranges: ranges.map((r) => ({
+          minKm: Number(r.minKm.replace(",", ".")),
+          maxKm: Number(r.maxKm.replace(",", ".")),
+          fee: r.fee.replace(",", ".").trim() || "0.00",
+          estimatedDeliveryMinutes: r.estimatedDeliveryMinutes.trim() ? Number.parseInt(r.estimatedDeliveryMinutes, 10) : null,
+        })),
+      });
+      onSaved(saved);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="card stack">
+      <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+        <div className="row">
+          <Truck size={18} aria-hidden />
+          <strong>Motor de Cálculo de Frete</strong>
+        </div>
+        <label className="checkbox-row">
+          <input type="checkbox" disabled={!canEdit} checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+          <span>Entregas activas na Storefront</span>
+        </label>
+      </div>
+
+      <div className="grid-3">
+        <Field label="Responsável pela entrega">
+          <select className="select" disabled={!canEdit} value={responsibility} onChange={(e) => setResponsibility(e.target.value as "COMPANY" | "PLATFORM")}>
+            <option value="COMPANY">Logística própria da empresa</option>
+            <option value="PLATFORM">Logística da plataforma</option>
+          </select>
+        </Field>
+        <Field label="Raio máximo de entrega (km) *">
+          <input className="input" type="number" step="0.5" min="1" max="500" disabled={!canEdit} value={maxRadiusKm} onChange={(e) => setMaxRadiusKm(e.target.value)} />
+        </Field>
+        <Field label="Prazo base estimado (min) *">
+          <input className="input" type="number" min="5" max="1440" disabled={!canEdit} value={estimatedDeliveryMinutes} onChange={(e) => setEstimatedDeliveryMinutes(e.target.value)} />
+        </Field>
+      </div>
+
+      <div className="grid-3">
+        <Field label="Taxa base (Kz)" hint="Usada quando fora das faixas">
+          <input className="input" inputMode="decimal" disabled={!canEdit} value={baseFee} onChange={(e) => setBaseFee(e.target.value)} />
+        </Field>
+        <Field label="Preço por km (Kz)" hint="Somado à taxa base fora das faixas">
+          <input className="input" inputMode="decimal" disabled={!canEdit} value={pricePerKm} onChange={(e) => setPricePerKm(e.target.value)} />
+        </Field>
+        <Field label="Factor viário" hint="Ex.: 1.25 (correcção de estrada)">
+          <input className="input" type="number" step="0.05" min="1" max="3" disabled={!canEdit} value={roadFactor} onChange={(e) => setRoadFactor(e.target.value)} />
+        </Field>
+      </div>
+
+      <div className="grid-2">
+        <Field label="Pedido mínimo para entrega (Kz)" hint="Opcional — deixa vazio para sem mínimo">
+          <input className="input" inputMode="decimal" disabled={!canEdit} value={minimumOrderValue} onChange={(e) => setMinimumOrderValue(e.target.value)} placeholder="Ex.: 3000.00" />
+        </Field>
+        <Field label="Entrega grátis a partir de (Kz)" hint="Opcional — frete 0 Kz acima deste subtotal">
+          <input className="input" inputMode="decimal" disabled={!canEdit} value={freeShippingThreshold} onChange={(e) => setFreeShippingThreshold(e.target.value)} placeholder="Ex.: 25000.00" />
+        </Field>
+      </div>
+
+      <div className="stack-sm">
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <div>
+            <strong>Faixas de distância (tarifa fixa por zona)</strong>
+            <p className="subtle" style={{ fontSize: 12 }}>
+              Quando a distância cai numa faixa, aplica-se a tarifa fixa; caso contrário usa-se Taxa Base + Preço/km.
+            </p>
+          </div>
+          {canEdit && (
+            <Button type="button" size="sm" icon={<Plus size={14} aria-hidden />} onClick={addRange}>
+              Adicionar faixa
+            </Button>
+          )}
+        </div>
+
+        {ranges.length === 0 ? (
+          <p className="subtle">Sem faixas fixas — o frete será calculado por Taxa Base + Preço/km.</p>
+        ) : (
+          <div className="stack-sm">
+            {ranges.map((r, idx) => (
+              <div key={idx} className="row" style={{ gap: 8, alignItems: "end", flexWrap: "wrap" }}>
+                <Field label="De (km)">
+                  <input className="input" style={{ width: 90 }} inputMode="decimal" disabled={!canEdit} value={r.minKm} onChange={(e) => updateRange(idx, { minKm: e.target.value })} />
+                </Field>
+                <Field label="Até (km)">
+                  <input className="input" style={{ width: 90 }} inputMode="decimal" disabled={!canEdit} value={r.maxKm} onChange={(e) => updateRange(idx, { maxKm: e.target.value })} />
+                </Field>
+                <Field label="Tarifa (Kz)">
+                  <input className="input" style={{ width: 130 }} inputMode="decimal" disabled={!canEdit} value={r.fee} onChange={(e) => updateRange(idx, { fee: e.target.value })} />
+                </Field>
+                <Field label="Prazo (min)">
+                  <input className="input" style={{ width: 100 }} type="number" min="5" disabled={!canEdit} value={r.estimatedDeliveryMinutes} onChange={(e) => updateRange(idx, { estimatedDeliveryMinutes: e.target.value })} />
+                </Field>
+                {canEdit && (
+                  <Button type="button" size="sm" variant="danger" icon={<Trash2 size={14} aria-hidden />} onClick={() => removeRange(idx)}>
+                    Remover
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {error ? <ErrorNotice error={error} /> : null}
+
+      {canEdit && (
+        <div className="row">
+          <Button type="submit" variant="primary" loading={busy}>
+            Guardar política de frete
+          </Button>
+        </div>
+      )}
+    </form>
   );
 }

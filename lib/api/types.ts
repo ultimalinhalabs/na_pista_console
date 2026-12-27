@@ -133,6 +133,42 @@ export interface OrderItem {
   updatedAt: string;
 }
 
+export interface OrderLocationSnapshot {
+  slug: string;
+  name: string;
+  phone: string | null;
+  address?: string | null;
+  autoSelected?: boolean;
+  distanceKm?: number | null;
+}
+
+export interface DeliveryAddressSnapshot {
+  label: string;
+  line1: string;
+  district?: string | null;
+  municipality: string;
+  province: string;
+  reference?: string | null;
+  latitude: number;
+  longitude: number;
+  locationAccuracy: "EXACT" | "ESTIMATED" | "USER_CONFIRMED";
+}
+
+export interface FreightQuoteSnapshot {
+  deliveryResponsibility: "COMPANY" | "PLATFORM";
+  distanceKm: number | null;
+  deliveryFee: string;
+  estimatedDeliveryMinutes: number | null;
+  pricingModel: "PICKUP" | "FREE_SHIPPING" | "RANGE" | "PER_KM";
+  isFreeShipping: boolean;
+  appliedRangeId?: string | null;
+  originLocationSlug?: string | null;
+  originLocationName?: string | null;
+  autoSelectedLocation: boolean;
+  provider: string;
+  calculatedAt: string;
+}
+
 export interface Order {
   id: string;
   organizationId: string;
@@ -145,12 +181,16 @@ export interface Order {
   fulfillment?: FulfillmentMethod | null;
   customerNote?: string | null;
   storefrontLocationId?: string | null;
-  locationSnapshot?: { slug: string; name: string; phone: string | null } | null;
+  locationSnapshot?: OrderLocationSnapshot | null;
+  deliveryAddressSnapshot?: DeliveryAddressSnapshot | null;
+  freightQuoteSnapshot?: FreightQuoteSnapshot | null;
   paymentStatus?: "NOT_REQUIRED" | "PENDING" | "PAID" | "FAILED" | "REFUNDED";
+  paymentMethod?: "PAY_ON_DELIVERY" | "PAY_AT_PICKUP" | "ONLINE_PENDING" | null;
   submittedAt?: string | null;
   /** ADR-030: a creation-time snapshot of the Organization's operating currency (AOA in this phase). */
   currency: string;
   subtotal: string;
+  shippingFee?: string;
   total: string;
   items: OrderItem[];
   createdAt: string;
@@ -194,11 +234,39 @@ export interface StorefrontLocation {
   slug: string;
   name: string;
   phone: string | null;
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   openingHours: { days: number[]; opens: string; closes: string }[];
   timezone: string;
   status: "ACTIVE" | "INACTIVE";
   position: number;
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface LogisticsDistanceRange {
+  id?: string;
+  minKm: number;
+  maxKm: number;
+  fee: string;
+  estimatedDeliveryMinutes?: number | null;
+}
+
+export interface LogisticsPolicy {
+  id: string;
+  organizationId: string;
+  storefrontId: string;
+  enabled: boolean;
+  deliveryResponsibility: "COMPANY" | "PLATFORM";
+  baseFee: string;
+  pricePerKm: string;
+  minimumOrderValue: string | null;
+  freeShippingThreshold: string | null;
+  maxRadiusKm: number;
+  estimatedDeliveryMinutes: number;
+  roadFactor: number;
+  ranges: LogisticsDistanceRange[];
   updatedAt: string;
 }
 

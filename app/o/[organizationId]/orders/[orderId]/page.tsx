@@ -163,9 +163,83 @@ function OrderDetail({ organizationId, order, onChange }: { organizationId: stri
                   : editable
                     ? []
                     : [{ label: "Cliente", value: order.customerId ? <Link href={`/o/${organizationId}/customers/${order.customerId}`}>{names[order.customerId] ?? "…"}</Link> : "Sem cliente (venda anónima/balcão)" }]),
-                ...(order.fulfillment ? [{ label: "Modalidade", value: order.fulfillment === "DELIVERY" ? "Entrega" : "Levantamento" }] : []),
-                ...(order.locationSnapshot ? [{ label: "Ponto de atendimento", value: `${order.locationSnapshot.name}${order.locationSnapshot.phone ? ` (${order.locationSnapshot.phone})` : ""}` }] : []),
+                ...(order.fulfillment ? [{ label: "Modalidade", value: order.fulfillment === "DELIVERY" ? "Entrega ao domicílio" : "Levantamento na loja" }] : []),
+                ...(order.locationSnapshot
+                  ? [
+                      {
+                        label: "Ponto de atendimento",
+                        value: (
+                          <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                            <span>
+                              {order.locationSnapshot.name}
+                              {order.locationSnapshot.phone ? ` (${order.locationSnapshot.phone})` : ""}
+                            </span>
+                            {order.locationSnapshot.autoSelected && <Badge tone="gold">Selecção automática</Badge>}
+                            {order.locationSnapshot.distanceKm != null && <Badge tone="neutral">{order.locationSnapshot.distanceKm} km</Badge>}
+                          </span>
+                        ),
+                      },
+                    ]
+                  : []),
+                ...(order.deliveryAddressSnapshot
+                  ? [
+                      {
+                        label: "Localização do cliente",
+                        value: (
+                          <div className="stack-sm" style={{ gap: 2 }}>
+                            <strong>
+                              {order.deliveryAddressSnapshot.label} — {order.deliveryAddressSnapshot.line1}
+                            </strong>
+                            <span className="subtle">
+                              {[order.deliveryAddressSnapshot.district, order.deliveryAddressSnapshot.municipality, order.deliveryAddressSnapshot.province]
+                                .filter(Boolean)
+                                .join(", ")}
+                              {order.deliveryAddressSnapshot.reference ? ` · Ref.: ${order.deliveryAddressSnapshot.reference}` : ""}
+                            </span>
+                            <a
+                              href={`https://www.google.com/maps/search/?api=1&query=${order.deliveryAddressSnapshot.latitude},${order.deliveryAddressSnapshot.longitude}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mono"
+                              style={{ fontSize: 12 }}
+                            >
+                              GPS: {order.deliveryAddressSnapshot.latitude.toFixed(5)}, {order.deliveryAddressSnapshot.longitude.toFixed(5)} ↗
+                            </a>
+                          </div>
+                        ),
+                      },
+                    ]
+                  : []),
+                ...(order.paymentMethod
+                  ? [
+                      {
+                        label: "Pagamento",
+                        value:
+                          order.paymentMethod === "PAY_ON_DELIVERY"
+                            ? "Na entrega"
+                            : order.paymentMethod === "PAY_AT_PICKUP"
+                              ? "No levantamento"
+                              : "Online (aguarda confirmação)",
+                      },
+                    ]
+                  : []),
                 ...(order.customerNote ? [{ label: "Nota do cliente", value: order.customerNote }] : []),
+                ...(order.shippingFee && Number(order.shippingFee) > 0
+                  ? [
+                      { label: "Subtotal", value: formatMoney(order.subtotal, order.currency) },
+                      {
+                        label: "Taxa de entrega (frete)",
+                        value: (
+                          <span>
+                            {formatMoney(order.shippingFee, order.currency)}
+                            {order.freightQuoteSnapshot?.estimatedDeliveryMinutes ? ` · ~${order.freightQuoteSnapshot.estimatedDeliveryMinutes} min` : ""}
+                          </span>
+                        ),
+                      },
+                    ]
+                  : order.freightQuoteSnapshot?.pricingModel === "FREE_SHIPPING"
+                    ? [{ label: "Taxa de entrega (frete)", value: <Badge tone="success">Entrega grátis</Badge> }]
+                    : []),
                 { label: "Total", value: <strong>{formatMoney(order.total, order.currency)}</strong> },
                 { label: "Artigos", value: String(order.items.length) },
               ]}

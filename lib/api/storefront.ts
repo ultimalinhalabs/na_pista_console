@@ -1,5 +1,5 @@
 import { callNaPista } from "./naPistaClient";
-import type { FulfillmentMethod, ProductImage, Storefront, StorefrontLocation, StorefrontMediaItem } from "./types";
+import type { FulfillmentMethod, LogisticsDistanceRange, LogisticsPolicy, ProductImage, Storefront, StorefrontLocation, StorefrontMediaItem } from "./types";
 
 export function getStorefront(organizationId: string) {
   return callNaPista<Storefront | null>("GET", `/organizations/${organizationId}/storefront`);
@@ -26,6 +26,9 @@ export function listStorefrontLocations(organizationId: string) {
 export interface UpsertLocationInput {
   name: string;
   phone?: string | null;
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   openingHours?: { days: number[]; opens: string; closes: string }[];
   timezone?: string;
   status?: "ACTIVE" | "INACTIVE";
@@ -50,4 +53,25 @@ export function uploadStorefrontMedia(
 
 export function removeStorefrontMedia(organizationId: string, role: "LOGO" | "HERO") {
   return callNaPista<{ removed: boolean }>("DELETE", `/organizations/${organizationId}/storefront/media/${role}`);
+}
+
+export interface UpsertLogisticsPolicyInput {
+  enabled: boolean;
+  deliveryResponsibility: "COMPANY" | "PLATFORM";
+  baseFee: string;
+  pricePerKm: string;
+  minimumOrderValue?: string | null;
+  freeShippingThreshold?: string | null;
+  maxRadiusKm: number;
+  estimatedDeliveryMinutes: number;
+  roadFactor: number;
+  ranges: Omit<LogisticsDistanceRange, "id">[];
+}
+
+export function getStorefrontLogistics(organizationId: string) {
+  return callNaPista<LogisticsPolicy | null>("GET", `/organizations/${organizationId}/storefront/logistics`);
+}
+
+export function upsertStorefrontLogistics(organizationId: string, input: UpsertLogisticsPolicyInput) {
+  return callNaPista<LogisticsPolicy>("PUT", `/organizations/${organizationId}/storefront/logistics`, input);
 }

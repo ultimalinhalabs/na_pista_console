@@ -30,6 +30,7 @@ import { Field } from "../../../../components/ui/Form";
 import { Modal } from "../../../../components/ui/Overlay";
 import { useToast } from "../../../../components/ui/Toast";
 import { ImageUploadCard } from "../../../../components/catalog/ImageDropzone";
+import { StoreLocationMap } from "../../../../components/location/StoreLocationMap";
 
 function previewStorefrontUrl(handle: string): string {
   if (typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
@@ -404,6 +405,7 @@ export default function StorefrontPage() {
           organizationId={org}
           location={editingLocation === "new" ? null : editingLocation}
           nextPosition={(locations.data?.length ?? 0) + 1}
+          deliveryRadiusKm={logistics.data?.maxRadiusKm}
           onClose={() => setEditingLocation(null)}
           onSaved={async () => {
             setEditingLocation(null);
@@ -420,12 +422,14 @@ function LocationModal({
   organizationId,
   location,
   nextPosition,
+  deliveryRadiusKm,
   onClose,
   onSaved,
 }: {
   organizationId: string;
   location: StorefrontLocation | null;
   nextPosition: number;
+  deliveryRadiusKm?: number;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
@@ -435,8 +439,9 @@ function LocationModal({
   const [slugEdited, setSlugEdited] = useState(!isNew);
   const [phone, setPhone] = useState(location?.phone ?? "");
   const [address, setAddress] = useState(location?.address ?? "");
-  const [latitude, setLatitude] = useState(location?.latitude != null ? String(location.latitude) : "");
-  const [longitude, setLongitude] = useState(location?.longitude != null ? String(location.longitude) : "");
+  const [latitude, setLatitude] = useState(location?.latitude != null ? String(location.latitude) : "-8.8318");
+  const [longitude, setLongitude] = useState(location?.longitude != null ? String(location.longitude) : "13.2314");
+  const [mapsLink, setMapsLink] = useState("");
   const [status, setStatus] = useState<"ACTIVE" | "INACTIVE">(location?.status ?? "ACTIVE");
   const [opens, setOpens] = useState(location?.openingHours[0]?.opens ?? "09:00");
   const [closes, setCloses] = useState(location?.openingHours[0]?.closes ?? "22:00");
@@ -532,14 +537,31 @@ function LocationModal({
         <Field label="Morada física" hint="Mostrada ao cliente no ponto de atendimento">
           <input className="input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Ex.: Rua da Maianga, Luanda" />
         </Field>
-        <div className="grid-2">
-          <Field label="Latitude (GPS)" hint="Ex.: -8.8318">
-            <input className="input mono" inputMode="decimal" value={latitude} onChange={(e) => setLatitude(e.target.value)} placeholder="-8.8318" />
-          </Field>
-          <Field label="Longitude (GPS)" hint="Ex.: 13.2314">
-            <input className="input mono" inputMode="decimal" value={longitude} onChange={(e) => setLongitude(e.target.value)} placeholder="13.2314" />
-          </Field>
-        </div>
+        <Field label="Posição no mapa (ou colar link Google Maps)">
+          <input
+            className="input"
+            value={mapsLink}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setMapsLink(raw);
+              const m = raw.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/) || raw.match(/@(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/) || raw.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+              if (m) {
+                setLatitude(m[1]!);
+                setLongitude(m[2]!);
+              }
+            }}
+            placeholder="Colar link do Google Maps ou arrastar o pino no mapa abaixo…"
+          />
+        </Field>
+        <StoreLocationMap
+          latitude={Number(latitude) || -8.8318}
+          longitude={Number(longitude) || 13.2314}
+          deliveryRadiusKm={deliveryRadiusKm}
+          onChange={(lat, lng) => {
+            setLatitude(String(lat));
+            setLongitude(String(lng));
+          }}
+        />
         {error ? <ErrorNotice error={error} /> : null}
         <div className="modal-footer">
           <Button onClick={onClose} disabled={busy}>

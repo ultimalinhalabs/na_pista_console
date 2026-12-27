@@ -21,6 +21,7 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
     "scheduling.read", "scheduling.create", "scheduling.update",
     "appointments.read", "appointments.create", "appointments.update",
     "audit.read",
+    "payments.read", "payments.manage",
     "storefront.read", "storefront.update",
   ],
   ADMIN: [
@@ -34,10 +35,12 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
     "scheduling.read", "scheduling.create", "scheduling.update",
     "appointments.read", "appointments.create", "appointments.update",
     "audit.read",
+    "payments.read", "payments.manage",
     "storefront.read", "storefront.update",
   ],
   MANAGER: [
     "storefront.read",
+    "payments.read",
     "products.read", "products.create", "products.update",
     "categories.read", "categories.create", "categories.update",
     "customers.read", "customers.create", "customers.update",

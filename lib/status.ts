@@ -72,6 +72,32 @@ const STATUS: Record<string, Record<string, { label: string; tone: BadgeTone }>>
     SUSPENDED: { label: "Suspensa", tone: "danger" },
     ARCHIVED: { label: "Arquivada", tone: "neutral" },
   },
+  gpo_subscription: {
+    PENDING_PAYMENT: { label: "Aguarda pagamento", tone: "warning" },
+    ACTIVE: { label: "Activo", tone: "success" },
+    PAST_DUE: { label: "Em atraso", tone: "warning" },
+    CANCELED: { label: "Cancelado", tone: "neutral" },
+  },
+  payment_intent: {
+    CREATED: { label: "Criado", tone: "neutral" },
+    AWAITING_PAYMENT: { label: "A aguardar pagamento", tone: "warning" },
+    PAID: { label: "Pago", tone: "success" },
+    FAILED: { label: "Falhado", tone: "danger" },
+    EXPIRED: { label: "Expirado", tone: "neutral" },
+    CANCELED: { label: "Cancelado", tone: "neutral" },
+  },
+  payout: {
+    PENDING_PAYOUT: { label: "Por liquidar", tone: "gold" },
+    SETTLED_TO_MERCHANT: { label: "Liquidado", tone: "success" },
+    HELD: { label: "Retido", tone: "warning" },
+  },
+  order_payment: {
+    NOT_REQUIRED: { label: "Na entrega / loja", tone: "neutral" },
+    PENDING: { label: "Aguarda EMIS GPO", tone: "warning" },
+    PAID: { label: "Pago (EMIS GPO)", tone: "success" },
+    FAILED: { label: "Pagamento falhado", tone: "danger" },
+    REFUNDED: { label: "Reembolsado", tone: "neutral" },
+  },
 };
 
 export type StatusDomain = keyof typeof STATUS;

@@ -33,6 +33,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Operação",
     items: [
       { label: "Pedidos", path: "/orders", permission: "orders.read", module: "orders", keywords: "orders encomendas vendas" },
+      { label: "Pagamentos (GPO)", path: "/payments", permission: "payments.read", keywords: "payments gpo emis multicaixa comissoes extracto" },
       { label: "Marcações", path: "/appointments", permission: "appointments.read", module: "services", keywords: "appointments agenda calendario booking" },
       { label: "Clientes", path: "/customers", permission: "customers.read", module: "customers", keywords: "customers" },
       { label: "Inventário", path: "/inventory", permission: "inventory.read", module: "catalog", keywords: "inventory stock" },

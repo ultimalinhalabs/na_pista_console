@@ -14,6 +14,13 @@ import {
   type Plan,
 } from "../../../../../lib/api/subscriptions";
 import {
+  formatAoaDecimal,
+  startManagementSubscriptionPayment,
+  type PaymentIntent,
+  type PaymentSession,
+} from "../../../../../lib/api/payments";
+import { GpoWebframeModal } from "../../../../../components/payments/GpoWebframeModal";
+import {
   entitlementLabel,
   entitlementShortLabel,
   formatPlanPrice,
@@ -54,9 +61,16 @@ export default function OrganizationPlanPage() {
 
   const [onboarding, setOnboarding] = useState(false);
   const [selectingKey, setSelectingKey] = useState<string | null>(null);
+  const [payingPlanKey, setPayingPlanKey] = useState<string | null>(null);
   const [selectError, setSelectError] = useState<unknown>(null);
   const [canceling, setCanceling] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
+  const [gpoModal, setGpoModal] = useState<{
+    title: string;
+    subtitle: string;
+    intent: PaymentIntent;
+    session: PaymentSession;
+  } | null>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -99,6 +113,24 @@ export default function OrganizationPlanPage() {
       setSelectError(err);
     } finally {
       setSelectingKey(null);
+    }
+  }
+
+  async function handlePayPlanWithGpo(planKey: string, planName: string, priceMinor: number | null, currency: string | null) {
+    setPayingPlanKey(planKey);
+    setSelectError(null);
+    try {
+      const res = await startManagementSubscriptionPayment(org, planKey);
+      setGpoModal({
+        title: `Pagar plano ${planName} (EMIS GPO)`,
+        subtitle: priceMinor ? `Montante: ${formatAoaDecimal((priceMinor / 100).toFixed(2), currency ?? "AOA")}` : undefined as unknown as string,
+        intent: res.paymentIntent,
+        session: res.session,
+      });
+    } catch (err) {
+      setSelectError(err);
+    } finally {
+      setPayingPlanKey(null);
     }
   }
 
@@ -172,8 +204,27 @@ export default function OrganizationPlanPage() {
 
             {sub.status === "PENDING" && (
               <Alert tone="warning" title="A aguardar activação">
-                A tua adesão foi registada em estado <strong>Pendente</strong>. Os módulos deste plano permanecem desactivados até confirmação do pagamento ou activação pela
-                administração da plataforma.
+                <div className="stack-sm">
+                  <span>
+                    A tua adesão foi registada em estado <strong>Pendente</strong>. Paga agora via EMIS GPO (Multicaixa Express / QR) para activar os módulos imediatamente após confirmação do servidor.
+                  </span>
+                  {canManage && (
+                    <div>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        loading={payingPlanKey === sub.planKey}
+                        disabled={payingPlanKey !== null}
+                        onClick={() => {
+                          const planObj = plans.data?.find((p) => p.key === sub.planKey);
+                          void handlePayPlanWithGpo(sub.planKey, sub.planName, planObj?.priceMinor ?? null, planObj?.currency ?? "AOA");
+                        }}
+                      >
+                        Pagar e activar agora (EMIS GPO)
+                      </Button>
+                    </div>
+                  )}
+                </div>
               </Alert>
             )}
             {sub.status === "TRIALING" && (
@@ -306,16 +357,56 @@ export default function OrganizationPlanPage() {
                     )}
                   </div>
 
-                  {canManage && !hasLiveSub && (
-                    <Button
-                      variant="primary"
-                      loading={selectingKey === plan.key}
-                      disabled={selectingKey !== null}
-                      onClick={() => handleSelectPlan(plan)}
-                      style={{ width: "100%", justifyContent: "center" }}
-                    >
-                      {plan.trialDays > 0 ? "Iniciar período experimental" : "Aderir a este plano"}
-                    </Button>
+                  {canManage && (
+                    <div className="stack-sm">
+                      {!hasLiveSub && plan.trialDays > 0 ? (
+                        <Button
+                          variant="primary"
+                          loading={selectingKey === plan.key}
+                          disabled={selectingKey !== null || payingPlanKey !== null}
+                          onClick={() => handleSelectPlan(plan)}
+                          style={{ width: "100%", justifyContent: "center" }}
+                        >
+                          Iniciar período experimental
+                        </Button>
+                      ) : plan.priceMinor && plan.priceMinor > 0 ? (
+                        <>
+                          <Button
+                            variant={isCurrent && sub?.status === "ACTIVE" ? "secondary" : "primary"}
+                            loading={payingPlanKey === plan.key}
+                            disabled={selectingKey !== null || payingPlanKey !== null}
+                            onClick={() => handlePayPlanWithGpo(plan.key, plan.name, plan.priceMinor, plan.currency)}
+                            style={{ width: "100%", justifyContent: "center" }}
+                          >
+                            {isCurrent && sub?.status === "ACTIVE"
+                              ? "Renovar com EMIS GPO"
+                              : "Pagar e activar (EMIS GPO)"}
+                          </Button>
+                          {!hasLiveSub && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              loading={selectingKey === plan.key}
+                              disabled={selectingKey !== null || payingPlanKey !== null}
+                              onClick={() => handleSelectPlan(plan)}
+                              style={{ width: "100%", justifyContent: "center" }}
+                            >
+                              Aderir a este plano
+                            </Button>
+                          )}
+                        </>
+                      ) : !hasLiveSub ? (
+                        <Button
+                          variant="primary"
+                          loading={selectingKey === plan.key}
+                          disabled={selectingKey !== null || payingPlanKey !== null}
+                          onClick={() => handleSelectPlan(plan)}
+                          style={{ width: "100%", justifyContent: "center" }}
+                        >
+                          Aderir a este plano
+                        </Button>
+                      ) : null}
+                    </div>
                   )}
                 </article>
               );
@@ -323,6 +414,35 @@ export default function OrganizationPlanPage() {
           </div>
         )}
       </Section>
+
+      <Section
+        title="Pagamentos online para consumidores (EMIS GPO)"
+        description="O módulo para receber pagamentos dos clientes finais na Loja Online é contratado à parte (escalões Grátis 20%, 10k 15%, 20k 10% ou 50k 5%)."
+      >
+        <div className="card row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+          <span className="muted" style={{ fontSize: 14 }}>
+            Activa pagamentos online Multicaixa Express / QR na tua loja e acompanha as comissões no extracto financeiro.
+          </span>
+          <ButtonLink href={`/o/${org}/payments`} variant="secondary">
+            Gerir Pagamentos (GPO) →
+          </ButtonLink>
+        </div>
+      </Section>
+
+      <GpoWebframeModal
+        open={Boolean(gpoModal)}
+        organizationId={org}
+        title={gpoModal?.title ?? "Pagamento EMIS GPO"}
+        subtitle={gpoModal?.subtitle}
+        intent={gpoModal?.intent ?? null}
+        session={gpoModal?.session ?? null}
+        onClose={() => setGpoModal(null)}
+        onPaid={async () => {
+          await Promise.all([subscription.reload(), entitlements.reload()]);
+          notifyModulesChanged();
+          toast.success("Pagamento confirmado! A sua subscrição já está activa.");
+        }}
+      />
 
       <ConfirmDialog
         open={canceling}

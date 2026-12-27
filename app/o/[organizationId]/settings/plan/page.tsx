@@ -1,0 +1,341 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useSession } from "../../../../../lib/session/SessionContext";
+import { platformRoleCan } from "../../../../../lib/platformPermissions";
+import {
+  cancelOrganizationSubscription,
+  getOrganizationEntitlements,
+  getOrganizationSubscription,
+  listPublicPlans,
+  selectOrganizationSubscription,
+  type Plan,
+} from "../../../../../lib/api/subscriptions";
+import {
+  entitlementLabel,
+  entitlementShortLabel,
+  formatPlanPrice,
+  isLiveSubscription,
+  notifyModulesChanged,
+  splitEntitlements,
+} from "../../../../../lib/entitlementLabels";
+import { useAsync } from "../../../../../lib/useAsync";
+import { statusInfo } from "../../../../../lib/status";
+import { PageHeader, Section } from "../../../../../components/patterns/Page";
+import { Badge, DetailList } from "../../../../../components/ui/Data";
+import { Alert, EmptyState, ErrorNotice, PermissionDenied, Skeleton } from "../../../../../components/ui/Feedback";
+import { Button, ButtonLink } from "../../../../../components/ui/Button";
+import { ConfirmDialog } from "../../../../../components/ui/Overlay";
+import { Field } from "../../../../../components/ui/Form";
+import { useToast } from "../../../../../components/ui/Toast";
+
+function formatShortDate(iso: string | null): string {
+  if (!iso) return "—";
+  return iso.slice(0, 10);
+}
+
+/**
+ * Standalone Merchant Plan & Subscription Page (ADR-078).
+ * - Shows current subscription status, period/trial dates, and effective entitlements.
+ * - Allows OWNER to choose a public plan when no live subscription exists (enters TRIALING
+ *   if trialDays > 0 and first subscription, or PENDING awaiting payment/admin confirmation).
+ * - Never simulates billing or silently activates paid plans.
+ */
+export default function OrganizationPlanPage() {
+  const params = useParams<{ organizationId: string }>();
+  const org = params.organizationId;
+  const { identity } = useSession();
+  const roleKey = identity?.memberships.find((m) => m.organizationId === org)?.roleKey;
+  const canRead = platformRoleCan(roleKey, "subscription.read");
+  const canManage = platformRoleCan(roleKey, "subscription.manage");
+  const toast = useToast();
+
+  const [onboarding, setOnboarding] = useState(false);
+  const [selectingKey, setSelectingKey] = useState<string | null>(null);
+  const [selectError, setSelectError] = useState<unknown>(null);
+  const [canceling, setCanceling] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setOnboarding(new URLSearchParams(window.location.search).get("onboarding") === "1");
+    }
+  }, []);
+
+  const subscription = useAsync(() => getOrganizationSubscription(org), [org], { enabled: canRead });
+  const entitlements = useAsync(() => getOrganizationEntitlements(org), [org], { enabled: canRead });
+  const plans = useAsync(() => listPublicPlans(), [], { enabled: canRead });
+
+  const breadcrumbs = [{ label: "Definições", href: `/o/${org}/settings` }, { label: "Plano e subscrição" }];
+
+  if (!canRead) {
+    return (
+      <div>
+        <PageHeader title="Plano e subscrição" breadcrumbs={breadcrumbs} />
+        <PermissionDenied action="Apenas Proprietários, Administradores e Gestores podem consultar o plano desta organização." />
+      </div>
+    );
+  }
+
+  const sub = subscription.data;
+  const hasLiveSub = isLiveSubscription(sub?.status);
+
+  async function handleSelectPlan(plan: Plan) {
+    setSelectingKey(plan.key);
+    setSelectError(null);
+    try {
+      const created = await selectOrganizationSubscription(org, plan.key);
+      subscription.setData(created);
+      await entitlements.reload();
+      notifyModulesChanged();
+      if (created.status === "TRIALING") {
+        toast.success(`Plano ${plan.name} iniciado em período experimental! Os módulos já estão activos.`);
+      } else {
+        toast.success(`Pedido de adesão ao plano ${plan.name} registado (estado: Pendente de activação).`);
+      }
+    } catch (err) {
+      setSelectError(err);
+    } finally {
+      setSelectingKey(null);
+    }
+  }
+
+  async function handleCancelSubscription() {
+    const updated = await cancelOrganizationSubscription(org, cancelReason.trim() || undefined);
+    subscription.setData(updated);
+    setCancelReason("");
+    await entitlements.reload();
+    notifyModulesChanged();
+    toast.success("Subscrição cancelada.");
+  }
+
+  const effectiveEntries = entitlements.data?.entitlements ?? [];
+  const enabledModuleKeys = effectiveEntries.filter((e) => e.key.endsWith(".enabled") && e.value === true).map((e) => e.key);
+
+  return (
+    <div>
+      <PageHeader
+        title="Plano e subscrição"
+        description="Gere o pacote subscrito pela organização e consulta os módulos e limites efectivamente activos no servidor."
+        breadcrumbs={breadcrumbs}
+        actions={
+          hasLiveSub && (sub?.status === "ACTIVE" || sub?.status === "TRIALING") ? (
+            <ButtonLink href={`/o/${org}`} variant="primary">
+              Ir para a visão geral
+            </ButtonLink>
+          ) : undefined
+        }
+      />
+
+      {onboarding && !hasLiveSub && (
+        <Alert tone="info" title="Organização criada com sucesso">
+          Escolhe abaixo o pacote adequado ao teu negócio (catálogo, serviços ou completo) para activar os módulos desta organização.
+        </Alert>
+      )}
+
+      {!canManage && (
+        <Alert tone="info" title="Só leitura">
+          Apenas o Proprietário da organização pode aderir a um plano ou cancelar a subscrição.
+        </Alert>
+      )}
+
+      <Section title="Subscrição actual">
+        {subscription.error ? (
+          <ErrorNotice error={subscription.error} />
+        ) : subscription.loading && sub === null ? (
+          <Skeleton height={110} />
+        ) : !sub ? (
+          <EmptyState
+            title="Sem subscrição activa"
+            description="Esta organização ainda não subscreveu nenhum plano. Escolhe um dos pacotes disponíveis abaixo para activar os módulos do Na Pista."
+          />
+        ) : (
+          <div className="card stack">
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+              <div className="stack-sm" style={{ gap: 4 }}>
+                <div className="row">
+                  <strong style={{ fontSize: 16 }}>{sub.planName}</strong>
+                  <Badge tone={statusInfo("subscription", sub.status).tone}>{statusInfo("subscription", sub.status).label}</Badge>
+                </div>
+                <span className="subtle mono" style={{ fontSize: 12 }}>
+                  {sub.planKey}
+                </span>
+              </div>
+              {canManage && hasLiveSub && (
+                <Button size="sm" variant="danger" onClick={() => setCanceling(true)}>
+                  Cancelar subscrição
+                </Button>
+              )}
+            </div>
+
+            {sub.status === "PENDING" && (
+              <Alert tone="warning" title="A aguardar activação">
+                A tua adesão foi registada em estado <strong>Pendente</strong>. Os módulos deste plano permanecem desactivados até confirmação do pagamento ou activação pela
+                administração da plataforma.
+              </Alert>
+            )}
+            {sub.status === "TRIALING" && (
+              <Alert tone="success" title="Período experimental activo">
+                Os módulos deste plano estão disponíveis até <strong>{formatShortDate(sub.trialEndsAt)}</strong>.{" "}
+                {enabledModuleKeys.includes("catalog.enabled") ? <Link href={`/o/${org}/products`}>Abrir catálogo de produtos</Link> : <Link href={`/o/${org}`}>Abrir visão geral</Link>}.
+              </Alert>
+            )}
+            {sub.status === "ACTIVE" && (
+              <Alert tone="success" title="Subscrição activa">
+                Todos os módulos contratados neste plano estão operacionais.{" "}
+                {enabledModuleKeys.includes("catalog.enabled") ? <Link href={`/o/${org}/products`}>Gerir catálogo</Link> : <Link href={`/o/${org}`}>Abrir visão geral</Link>}.
+              </Alert>
+            )}
+            {(sub.status === "SUSPENDED" || sub.status === "PAST_DUE") && (
+              <Alert tone="danger" title="Acesso restrito">
+                A subscrição encontra-se em estado <strong>{statusInfo("subscription", sub.status).label}</strong>. Contacta a administração da plataforma para regularizar o acesso.
+              </Alert>
+            )}
+
+            <DetailList
+              items={[
+                { label: "Início do período", value: formatShortDate(sub.currentPeriodStart) },
+                { label: "Fim do período", value: formatShortDate(sub.currentPeriodEnd) },
+                ...(sub.trialEndsAt ? [{ label: "Fim do período experimental", value: formatShortDate(sub.trialEndsAt) }] : []),
+                ...(sub.canceledAt ? [{ label: "Cancelada em", value: formatShortDate(sub.canceledAt) }] : []),
+                ...(sub.cancelReason ? [{ label: "Motivo do cancelamento", value: sub.cancelReason }] : []),
+              ]}
+            />
+          </div>
+        )}
+      </Section>
+
+      <Section title="Módulos e limites efectivos" description="Avaliados directamente pelo servidor Na Pista com base na subscrição e estado actual da organização.">
+        {entitlements.error ? (
+          <ErrorNotice error={entitlements.error} />
+        ) : entitlements.loading && !entitlements.data ? (
+          <Skeleton height={80} />
+        ) : effectiveEntries.length === 0 ? (
+          <EmptyState
+            title="Nenhum módulo activo"
+            description="Quando a subscrição estiver em período experimental ou activa, os módulos e limites efectivos aparecem aqui."
+          />
+        ) : (
+          <div className="card">
+            <DetailList
+              items={effectiveEntries.map((entry) => ({
+                label: entitlementLabel(entry.key),
+                value:
+                  typeof entry.value === "boolean" ? (
+                    <Badge tone={entry.value ? "success" : "neutral"}>{entry.value ? "Activo" : "Inactivo"}</Badge>
+                  ) : (
+                    <span className="mono">{String(entry.value)}</span>
+                  ),
+              }))}
+            />
+          </div>
+        )}
+      </Section>
+
+      <Section
+        title="Pacotes disponíveis"
+        description={
+          hasLiveSub
+            ? "Já tens uma subscrição em curso. Para mudar de pacote enquanto não há cobrança automática, cancela a subscrição actual ou solicita a alteração à administração da plataforma."
+            : "Escolhe o pacote adequado ao teu modelo de negócio (produtos, serviços ou híbrido)."
+        }
+      >
+        {selectError ? <ErrorNotice error={selectError} /> : null}
+        {plans.error ? (
+          <ErrorNotice error={plans.error} />
+        ) : plans.loading && !plans.data ? (
+          <Skeleton height={160} />
+        ) : !plans.data || plans.data.length === 0 ? (
+          <EmptyState
+            title="Nenhum pacote público configurado"
+            description="Um administrador da plataforma precisa de criar e publicar os pacotes comerciais na área de Administração (/admin)."
+          />
+        ) : (
+          <div className="grid-3">
+            {plans.data.map((plan) => {
+              const { modules, limits } = splitEntitlements(plan.entitlements);
+              const isCurrent = hasLiveSub && sub?.planKey === plan.key;
+              return (
+                <article key={plan.id} className="card stack" style={{ justifyContent: "space-between" }}>
+                  <div className="stack-sm">
+                    <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+                      <strong>{plan.name}</strong>
+                      {isCurrent && <Badge tone="gold">Actual</Badge>}
+                    </div>
+                    {plan.description && (
+                      <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                        {plan.description}
+                      </p>
+                    )}
+                    <div style={{ fontSize: 15, fontWeight: 600, marginTop: 4 }}>
+                      {formatPlanPrice(plan.priceMinor, plan.currency, plan.billingPeriodDays)}
+                    </div>
+                    {plan.trialDays > 0 && <Badge tone="gold">{plan.trialDays} dias experimentais</Badge>}
+
+                    <div className="stack-sm" style={{ marginTop: 8 }}>
+                      <span className="subtle" style={{ fontSize: 12 }}>
+                        Módulos incluídos
+                      </span>
+                      <div className="row">
+                        {modules.filter((m) => m.value === true).length === 0 ? (
+                          <span className="subtle" style={{ fontSize: 12 }}>
+                            Nenhum módulo activo
+                          </span>
+                        ) : (
+                          modules
+                            .filter((m) => m.value === true)
+                            .map((m) => (
+                              <Badge key={m.key} tone="success">
+                                {entitlementShortLabel(m.key)}
+                              </Badge>
+                            ))
+                        )}
+                      </div>
+                    </div>
+
+                    {limits.length > 0 && (
+                      <ul className="stack-sm muted" style={{ listStyle: "none", margin: "4px 0 0", padding: 0, fontSize: 12 }}>
+                        {limits.map((lim) => (
+                          <li key={lim.key}>
+                            {entitlementShortLabel(lim.key)}: <strong className="mono">{String(lim.value)}</strong>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  {canManage && !hasLiveSub && (
+                    <Button
+                      variant="primary"
+                      loading={selectingKey === plan.key}
+                      disabled={selectingKey !== null}
+                      onClick={() => handleSelectPlan(plan)}
+                      style={{ width: "100%", justifyContent: "center" }}
+                    >
+                      {plan.trialDays > 0 ? "Iniciar período experimental" : "Aderir a este plano"}
+                    </Button>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </Section>
+
+      <ConfirmDialog
+        open={canceling}
+        onClose={() => setCanceling(false)}
+        title="Cancelar subscrição?"
+        description="A subscrição passa imediatamente a Cancelada e os módulos deixam de estar activos até aderires a um novo plano."
+        confirmLabel="Cancelar subscrição"
+        onConfirm={handleCancelSubscription}
+      >
+        <Field label="Motivo (opcional)">
+          <input id="cancel-reason" className="input" maxLength={500} placeholder="Ex.: Mudança de plano" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
+        </Field>
+      </ConfirmDialog>
+    </div>
+  );
+}

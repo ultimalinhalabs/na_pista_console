@@ -1,0 +1,828 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useSession } from "../../lib/session/SessionContext";
+import {
+  createAdminPlan,
+  listAdminEntitlementDefinitions,
+  listAdminOrganizations,
+  listAdminPlans,
+  transitionAdminSubscription,
+  updateAdminOrganizationStatus,
+  updateAdminPlan,
+  type AdminEntitlementDefinition,
+  type AdminOrganizationSummary,
+} from "../../lib/api/admin";
+import type { Plan, PlanEntitlement, SubscriptionStatus } from "../../lib/api/subscriptions";
+import { entitlementLabel, entitlementShortLabel, formatPlanPrice, splitEntitlements } from "../../lib/entitlementLabels";
+import { useAsync } from "../../lib/useAsync";
+import { statusInfo } from "../../lib/status";
+import { PageHeader, Section } from "../../components/patterns/Page";
+import { Badge, DataTable, Stat } from "../../components/ui/Data";
+import { Alert, ErrorNotice, PermissionDenied, Skeleton } from "../../components/ui/Feedback";
+import { Button } from "../../components/ui/Button";
+import { Field, SearchInput } from "../../components/ui/Form";
+import { ConfirmDialog, Modal } from "../../components/ui/Overlay";
+import { ToastProvider, useToast } from "../../components/ui/Toast";
+
+const SUBSCRIPTION_STATUS_OPTIONS: SubscriptionStatus[] = [
+  "ACTIVE",
+  "TRIALING",
+  "PENDING",
+  "PAST_DUE",
+  "SUSPENDED",
+  "CANCELED",
+  "EXPIRED",
+];
+
+function formatDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  return iso.slice(0, 10);
+}
+
+export default function PlatformAdminPage() {
+  return (
+    <ToastProvider>
+      <PlatformAdminContent />
+    </ToastProvider>
+  );
+}
+
+function PlatformAdminContent() {
+  const { loading, authenticated, identity, signOut } = useSession();
+  const router = useRouter();
+  const toast = useToast();
+  const [tab, setTab] = useState<"organizations" | "plans">("organizations");
+  const [orgQuery, setOrgQuery] = useState("");
+
+  const [editingPlan, setEditingPlan] = useState<Plan | "new" | null>(null);
+  const [managingOrg, setManagingOrg] = useState<AdminOrganizationSummary | null>(null);
+  const [statusTarget, setStatusTarget] = useState<{ org: AdminOrganizationSummary; nextStatus: "ACTIVE" | "SUSPENDED" } | null>(null);
+  const [statusReason, setStatusReason] = useState("");
+
+  useEffect(() => {
+    if (!loading && !authenticated) router.replace("/login");
+  }, [loading, authenticated, router]);
+
+  const isAdmin = Boolean(authenticated && identity?.isPlatformAdmin);
+
+  const definitions = useAsync(() => listAdminEntitlementDefinitions(), [], { enabled: isAdmin });
+  const plans = useAsync(() => listAdminPlans(), [], { enabled: isAdmin });
+  const organizations = useAsync(() => listAdminOrganizations(), [], { enabled: isAdmin });
+
+  const filteredOrganizations = useMemo(() => {
+    const list = organizations.data ?? [];
+    const q = orgQuery.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (o) =>
+        o.name.toLowerCase().includes(q) ||
+        o.slug.toLowerCase().includes(q) ||
+        (o.subscription?.planName.toLowerCase().includes(q) ?? false),
+    );
+  }, [organizations.data, orgQuery]);
+
+  if (loading) {
+    return (
+      <main className="container" role="status" aria-live="polite">
+        <span className="sr-only">A carregar…</span>
+        <Skeleton width={240} height={24} />
+      </main>
+    );
+  }
+  if (!authenticated || !identity) return null;
+
+  if (!identity.isPlatformAdmin) {
+    return (
+      <main className="container" style={{ maxWidth: 760 }}>
+        <div className="row" style={{ marginBottom: "var(--np-space-6)" }}>
+          <Link href="/" className="brand">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/mark-sm.png" alt="" width={22} height={26} />
+            Na Pista
+          </Link>
+          <span className="spacer" />
+          <Button size="sm" onClick={signOut}>
+            Sair
+          </Button>
+        </div>
+        <PermissionDenied action="Esta área é restrita a administradores internos da plataforma Na Pista (PLATFORM_ADMIN)." />
+        <div style={{ textAlign: "center", marginTop: "var(--np-space-4)" }}>
+          <Link href="/">Voltar às tuas organizações</Link>
+        </div>
+      </main>
+    );
+  }
+
+  const orgList = organizations.data ?? [];
+  const planList = plans.data ?? [];
+  const activeSubs = orgList.filter((o) => o.subscription && (o.subscription.status === "ACTIVE" || o.subscription.status === "TRIALING")).length;
+  const pendingSubs = orgList.filter((o) => o.subscription?.status === "PENDING").length;
+
+  return (
+    <main className="container" style={{ maxWidth: 1160 }}>
+      <div className="row" style={{ marginBottom: "var(--np-space-5)" }}>
+        <Link href="/" className="brand">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/mark-sm.png" alt="" width={22} height={26} />
+          Na Pista
+        </Link>
+        <Badge tone="gold">Administração da Plataforma</Badge>
+        <span className="spacer" />
+        <Link href="/" className="muted" style={{ fontSize: 13 }}>
+          As minhas organizações
+        </Link>
+        <span className="subtle truncate" style={{ maxWidth: 220 }}>
+          {identity.email}
+        </span>
+        <Button size="sm" onClick={signOut}>
+          Sair
+        </Button>
+      </div>
+
+      <PageHeader
+        title="Administração da Plataforma"
+        description="Gere pacotes comerciais, módulos disponíveis do sistema, estados de subscrição e organizações no Na Pista. Todas as alterações são auditadas no servidor."
+        actions={
+          <Button variant="primary" onClick={() => setEditingPlan("new")}>
+            + Novo pacote
+          </Button>
+        }
+      />
+
+      <div className="grid-4" style={{ marginBottom: "var(--np-space-6)" }}>
+        <Stat label="Organizações" value={organizations.data ? String(orgList.length) : "…"} />
+        <Stat label="Subscrições activas" value={organizations.data ? String(activeSubs) : "…"} hint="Activas + período experimental" />
+        <Stat label="Pendentes de activação" value={organizations.data ? String(pendingSubs) : "…"} hint="A aguardar activação/pagamento" />
+        <Stat label="Pacotes configurados" value={plans.data ? String(planList.length) : "…"} hint={`${planList.filter((p) => p.isPublic && p.status === "ACTIVE").length} públicos`} />
+      </div>
+
+      <div className="tabs" role="tablist" aria-label="Secções de administração">
+        <button type="button" role="tab" className="tab" aria-selected={tab === "organizations"} onClick={() => setTab("organizations")}>
+          Organizações e Subscrições ({orgList.length})
+        </button>
+        <button type="button" role="tab" className="tab" aria-selected={tab === "plans"} onClick={() => setTab("plans")}>
+          Pacotes e Módulos ({planList.length})
+        </button>
+      </div>
+
+      {tab === "organizations" ? (
+        <Section
+          title="Organizações registadas"
+          description="Activa subscrições pendentes, altera o pacote/módulos de qualquer empresa ou suspende/reactiva o acesso."
+          actions={<SearchInput label="Filtrar organizações…" value={orgQuery} onChange={(e) => setOrgQuery(e.target.value)} />}
+        >
+          {organizations.error ? (
+            <ErrorNotice error={organizations.error} />
+          ) : (
+            <DataTable
+              rows={organizations.data ? filteredOrganizations : null}
+              rowKey={(o) => o.id}
+              empty={{ title: "Nenhuma organização encontrada." }}
+              columns={[
+                {
+                  key: "name",
+                  header: "Organização",
+                  wrap: true,
+                  cell: (o) => (
+                    <div className="stack-sm" style={{ gap: 2 }}>
+                      <strong>{o.name}</strong>
+                      <code className="mono subtle" style={{ fontSize: 12 }}>
+                        {o.slug}
+                      </code>
+                    </div>
+                  ),
+                },
+                {
+                  key: "status",
+                  header: "Estado",
+                  cell: (o) => <Badge tone={statusInfo("organization", o.status).tone}>{statusInfo("organization", o.status).label}</Badge>,
+                },
+                {
+                  key: "members",
+                  header: "Membros",
+                  numeric: true,
+                  cell: (o) => o.activeMemberCount,
+                },
+                {
+                  key: "subscription",
+                  header: "Subscrição",
+                  wrap: true,
+                  cell: (o) =>
+                    o.subscription ? (
+                      <div className="stack-sm" style={{ gap: 4 }}>
+                        <div className="row">
+                          <span>{o.subscription.planName}</span>
+                          <Badge tone={statusInfo("subscription", o.subscription.status).tone}>
+                            {statusInfo("subscription", o.subscription.status).label}
+                          </Badge>
+                        </div>
+                        {(o.subscription.currentPeriodEnd || o.subscription.trialEndsAt) && (
+                          <span className="subtle" style={{ fontSize: 12 }}>
+                            Até {formatDate(o.subscription.currentPeriodEnd ?? o.subscription.trialEndsAt)}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="subtle">Sem subscrição</span>
+                    ),
+                },
+                {
+                  key: "modules",
+                  header: "Módulos activos",
+                  wrap: true,
+                  cell: (o) => {
+                    const active = (["catalog", "orders", "customers", "services"] as const).filter((k) => o.modules[k]);
+                    if (active.length === 0) return <span className="subtle">nenhum</span>;
+                    return (
+                      <span className="row">
+                        {active.map((k) => (
+                          <Badge key={k} tone="success">
+                            {entitlementShortLabel(`${k}.enabled`)}
+                          </Badge>
+                        ))}
+                      </span>
+                    );
+                  },
+                },
+                {
+                  key: "actions",
+                  header: "Acções",
+                  srHeader: true,
+                  cell: (o) => (
+                    <span className="row">
+                      <Button size="sm" variant="primary" onClick={() => setManagingOrg(o)}>
+                        Gerir subscrição
+                      </Button>
+                      {o.status === "ACTIVE" ? (
+                        <Button size="sm" variant="danger" onClick={() => setStatusTarget({ org: o, nextStatus: "SUSPENDED" })}>
+                          Suspender
+                        </Button>
+                      ) : o.status === "SUSPENDED" ? (
+                        <Button size="sm" onClick={() => setStatusTarget({ org: o, nextStatus: "ACTIVE" })}>
+                          Reactivar
+                        </Button>
+                      ) : null}
+                    </span>
+                  ),
+                },
+              ]}
+            />
+          )}
+        </Section>
+      ) : (
+        <>
+          <Section
+            title="Pacotes comerciais e de teste"
+            description="Define quais os módulos e limites incluídos em cada pacote. Alterar um pacote aplica-se a novas subscrições e transições de plano (snapshots activos existentes permanecem intactos)."
+          >
+            {plans.error ? (
+              <ErrorNotice error={plans.error} />
+            ) : (
+              <DataTable
+                rows={plans.data}
+                rowKey={(p) => p.id}
+                empty={{
+                  title: "Ainda não existem pacotes configurados.",
+                  description: "Cria o primeiro pacote para que os comerciantes possam aderir ao catálogo, pedidos ou serviços.",
+                  action: (
+                    <Button variant="primary" onClick={() => setEditingPlan("new")}>
+                      Criar primeiro pacote
+                    </Button>
+                  ),
+                }}
+                columns={[
+                  {
+                    key: "name",
+                    header: "Pacote",
+                    wrap: true,
+                    cell: (p) => (
+                      <div className="stack-sm" style={{ gap: 2 }}>
+                        <strong>{p.name}</strong>
+                        <code className="mono subtle" style={{ fontSize: 12 }}>
+                          {p.key}
+                        </code>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: "status",
+                    header: "Estado",
+                    cell: (p) => (
+                      <span className="row">
+                        <Badge tone={statusInfo("catalog", p.status).tone}>{statusInfo("catalog", p.status).label}</Badge>
+                        <Badge tone={p.isPublic ? "gold" : "neutral"}>{p.isPublic ? "Público" : "Privado"}</Badge>
+                      </span>
+                    ),
+                  },
+                  {
+                    key: "price",
+                    header: "Preço / Período",
+                    wrap: true,
+                    cell: (p) => (
+                      <div className="stack-sm" style={{ gap: 2 }}>
+                        <span>{formatPlanPrice(p.priceMinor, p.currency, p.billingPeriodDays)}</span>
+                        {p.trialDays > 0 && <span className="subtle" style={{ fontSize: 12 }}>Trial: {p.trialDays} dias</span>}
+                      </div>
+                    ),
+                  },
+                  {
+                    key: "entitlements",
+                    header: "Módulos e limites",
+                    wrap: true,
+                    cell: (p) => {
+                      const { modules, limits } = splitEntitlements(p.entitlements);
+                      return (
+                        <div className="stack-sm" style={{ gap: 4 }}>
+                          <div className="row">
+                            {modules
+                              .filter((m) => m.value === true)
+                              .map((m) => (
+                                <Badge key={m.key} tone="success">
+                                  {entitlementShortLabel(m.key)}
+                                </Badge>
+                              ))}
+                          </div>
+                          {limits.length > 0 && (
+                            <span className="subtle" style={{ fontSize: 12 }}>
+                              {limits.map((l) => `${entitlementShortLabel(l.key)}: ${l.value}`).join(" · ")}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    },
+                  },
+                  {
+                    key: "actions",
+                    header: "Acções",
+                    srHeader: true,
+                    cell: (p) => (
+                      <Button size="sm" onClick={() => setEditingPlan(p)}>
+                        Editar
+                      </Button>
+                    ),
+                  },
+                ]}
+              />
+            )}
+          </Section>
+
+          <Section title="Catálogo de módulos e direitos do sistema" description="Definições oficiais reconhecidas pelo servidor Na Pista para compor pacotes.">
+            {definitions.error ? (
+              <ErrorNotice error={definitions.error} />
+            ) : (
+              <DataTable
+                rows={definitions.data}
+                rowKey={(d) => d.key}
+                columns={[
+                  {
+                    key: "key",
+                    header: "Direito",
+                    cell: (d) => (
+                      <div className="stack-sm" style={{ gap: 2 }}>
+                        <strong>{entitlementLabel(d.key)}</strong>
+                        <code className="mono subtle" style={{ fontSize: 12 }}>
+                          {d.key}
+                        </code>
+                      </div>
+                    ),
+                  },
+                  { key: "type", header: "Tipo", cell: (d) => <Badge>{d.valueType === "BOOLEAN" ? "Módulo (on/off)" : "Limite numérico"}</Badge> },
+                  {
+                    key: "requires",
+                    header: "Dependências",
+                    cell: (d) =>
+                      d.requires.length > 0 ? (
+                        d.requires.map((r) => (
+                          <code key={r} className="mono" style={{ marginRight: 6 }}>
+                            {r}
+                          </code>
+                        ))
+                      ) : (
+                        <span className="subtle">—</span>
+                      ),
+                  },
+                  { key: "desc", header: "Descrição", wrap: true, cell: (d) => <span className="muted">{d.description}</span> },
+                ]}
+              />
+            )}
+          </Section>
+        </>
+      )}
+
+      {editingPlan !== null && (
+        <PlanEditorModal
+          plan={editingPlan === "new" ? null : editingPlan}
+          definitions={definitions.data ?? []}
+          onClose={() => setEditingPlan(null)}
+          onSaved={async (saved) => {
+            setEditingPlan(null);
+            await plans.reload();
+            toast.success(editingPlan === "new" ? `Pacote ${saved.name} criado.` : `Pacote ${saved.name} actualizado.`);
+          }}
+        />
+      )}
+
+      {managingOrg !== null && (
+        <ManageSubscriptionModal
+          organization={managingOrg}
+          plans={planList}
+          onClose={() => setManagingOrg(null)}
+          onUpdated={async () => {
+            setManagingOrg(null);
+            await organizations.reload();
+            toast.success(`Subscrição de ${managingOrg.name} actualizada.`);
+          }}
+        />
+      )}
+
+      <ConfirmDialog
+        open={statusTarget !== null}
+        onClose={() => {
+          setStatusTarget(null);
+          setStatusReason("");
+        }}
+        title={statusTarget?.nextStatus === "SUSPENDED" ? "Suspender organização?" : "Reactivar organização?"}
+        description={
+          statusTarget?.nextStatus === "SUSPENDED"
+            ? `${statusTarget.org.name} perderá imediatamente o acesso operacional até ser reactivada.`
+            : `${statusTarget?.org.name} recupera o acesso de acordo com a sua subscrição actual.`
+        }
+        confirmLabel={statusTarget?.nextStatus === "SUSPENDED" ? "Suspender" : "Reactivar"}
+        destructive={statusTarget?.nextStatus === "SUSPENDED"}
+        onConfirm={async () => {
+          if (!statusTarget) return;
+          await updateAdminOrganizationStatus(statusTarget.org.id, {
+            status: statusTarget.nextStatus,
+            ...(statusReason.trim() ? { reason: statusReason.trim() } : {}),
+          });
+          await organizations.reload();
+          toast.success(statusTarget.nextStatus === "SUSPENDED" ? "Organização suspensa." : "Organização reactivada.");
+        }}
+      >
+        <Field label="Motivo para auditoria (opcional)">
+          <input id="org-status-reason" className="input" maxLength={500} value={statusReason} onChange={(e) => setStatusReason(e.target.value)} placeholder="Ex.: Regularização operacional" />
+        </Field>
+      </ConfirmDialog>
+    </main>
+  );
+}
+
+function PlanEditorModal({
+  plan,
+  definitions,
+  onClose,
+  onSaved,
+}: {
+  plan: Plan | null;
+  definitions: AdminEntitlementDefinition[];
+  onClose: () => void;
+  onSaved: (plan: Plan) => Promise<void>;
+}) {
+  const isNew = plan === null;
+  const boolDefs = definitions.filter((d) => d.valueType === "BOOLEAN");
+  const limitDefs = definitions.filter((d) => d.valueType === "LIMIT");
+
+  const [key, setKey] = useState(plan?.key ?? "");
+  const [name, setName] = useState(plan?.name ?? "");
+  const [description, setDescription] = useState(plan?.description ?? "");
+  const [status, setStatus] = useState<"ACTIVE" | "ARCHIVED">(plan?.status ?? "ACTIVE");
+  const [isPublic, setIsPublic] = useState<boolean>(plan?.isPublic ?? true);
+  const [currency, setCurrency] = useState(plan?.currency ?? "");
+  const [priceMajor, setPriceMajor] = useState(plan?.priceMinor != null ? (plan.priceMinor / 100).toFixed(2) : "");
+  const [billingPeriodDays, setBillingPeriodDays] = useState(plan?.billingPeriodDays != null ? String(plan.billingPeriodDays) : "30");
+  const [trialDays, setTrialDays] = useState(String(plan?.trialDays ?? 0));
+
+  const [enabledModules, setEnabledModules] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    for (const d of boolDefs) {
+      const existing = plan?.entitlements.find((e) => e.key === d.key);
+      initial[d.key] = existing ? existing.value === true : d.key === "catalog.enabled";
+    }
+    return initial;
+  });
+
+  const [limitValues, setLimitValues] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {};
+    for (const d of limitDefs) {
+      const existing = plan?.entitlements.find((e) => e.key === d.key);
+      initial[d.key] = existing && typeof existing.value === "number" ? String(existing.value) : "";
+    }
+    return initial;
+  });
+
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  function toggleModule(modKey: string, checked: boolean) {
+    setEnabledModules((prev) => {
+      const next = { ...prev, [modKey]: checked };
+      if (checked) {
+        const def = boolDefs.find((d) => d.key === modKey);
+        for (const req of def?.requires ?? []) {
+          next[req] = true;
+        }
+      } else {
+        for (const def of boolDefs) {
+          if (def.requires.includes(modKey)) {
+            next[def.key] = false;
+          }
+        }
+      }
+      return next;
+    });
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const entitlements: PlanEntitlement[] = [];
+      for (const d of boolDefs) {
+        entitlements.push({ key: d.key, valueType: "BOOLEAN", value: Boolean(enabledModules[d.key]) });
+      }
+      for (const d of limitDefs) {
+        const raw = (limitValues[d.key] ?? "").trim();
+        if (raw !== "") {
+          const parsed = Number.parseInt(raw, 10);
+          if (!Number.isFinite(parsed) || parsed < 0) {
+            throw new Error(`O limite ${entitlementLabel(d.key)} deve ser um número inteiro não negativo.`);
+          }
+          entitlements.push({ key: d.key, valueType: "LIMIT", value: parsed });
+        }
+      }
+
+      const trimmedCurrency = currency.trim().toUpperCase();
+      const parsedPriceMinor = priceMajor.trim() !== "" ? Math.round(Number(priceMajor.replace(",", ".")) * 100) : null;
+      const parsedBillingDays = billingPeriodDays.trim() !== "" ? Number.parseInt(billingPeriodDays.trim(), 10) : null;
+      const parsedTrialDays = Number.parseInt(trialDays.trim() || "0", 10);
+
+      if (isNew) {
+        const saved = await createAdminPlan({
+          key: key.trim().toUpperCase(),
+          name: name.trim(),
+          description: description.trim() || null,
+          isPublic,
+          currency: trimmedCurrency || null,
+          priceMinor: parsedPriceMinor,
+          billingPeriodDays: parsedBillingDays,
+          trialDays: parsedTrialDays,
+          entitlements,
+        });
+        await onSaved(saved);
+      } else {
+        const saved = await updateAdminPlan(plan.id, {
+          name: name.trim(),
+          description: description.trim() || null,
+          status,
+          isPublic,
+          currency: trimmedCurrency || null,
+          priceMinor: parsedPriceMinor,
+          billingPeriodDays: parsedBillingDays,
+          trialDays: parsedTrialDays,
+          entitlements,
+        });
+        await onSaved(saved);
+      }
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      size="lg"
+      onClose={onClose}
+      title={isNew ? "Novo pacote" : `Editar pacote: ${plan.name}`}
+      description="Configura visibilidade, período experimental, módulos activos e limites deste pacote."
+    >
+      <form onSubmit={submit}>
+        <div className="grid-2">
+          {isNew ? (
+            <Field label="Chave única (KEY)" hint="2–64 letras maiúsculas, dígitos ou underscore. Ex.: CATALOGO_PRO">
+              <input
+                id="plan-key"
+                className="input mono"
+                required
+                pattern="[A-Z0-9_]{2,64}"
+                value={key}
+                onChange={(e) => setKey(e.target.value.toUpperCase())}
+                placeholder="CATALOGO_BASE"
+              />
+            </Field>
+          ) : (
+            <Field label="Chave única (KEY)">
+              <input id="plan-key" className="input mono" value={plan.key} disabled />
+            </Field>
+          )}
+          <Field label="Nome comercial">
+            <input id="plan-name" className="input" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Pacote Catálogo" />
+          </Field>
+        </div>
+
+        <Field label="Descrição (opcional)">
+          <input id="plan-description" className="input" maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Resumo para o comerciante na escolha de planos" />
+        </Field>
+
+        <div className="grid-3">
+          <Field label="Moeda (opcional)" hint="ISO-4217 (ex.: AOA)">
+            <input id="plan-currency" className="input mono" maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} placeholder="AOA" />
+          </Field>
+          <Field label="Preço (opcional)" hint="Vazio = sob consulta">
+            <input id="plan-price" className="input" type="number" step="0.01" min="0" value={priceMajor} onChange={(e) => setPriceMajor(e.target.value)} placeholder="0.00" />
+          </Field>
+          <Field label="Período (dias)">
+            <input id="plan-period" className="input" type="number" min="1" max="3660" value={billingPeriodDays} onChange={(e) => setBillingPeriodDays(e.target.value)} />
+          </Field>
+        </div>
+
+        <div className="grid-2">
+          <Field label="Período experimental (dias)" hint="0 = entra como Pendente; >0 = inicia em Trial imediato">
+            <input id="plan-trial" className="input" type="number" min="0" max="365" required value={trialDays} onChange={(e) => setTrialDays(e.target.value)} />
+          </Field>
+          {!isNew ? (
+            <Field label="Estado">
+              <select id="plan-status" className="select" value={status} onChange={(e) => setStatus(e.target.value as "ACTIVE" | "ARCHIVED")}>
+                <option value="ACTIVE">Activo</option>
+                <option value="ARCHIVED">Arquivado</option>
+              </select>
+            </Field>
+          ) : (
+            <div />
+          )}
+        </div>
+
+        <label className="checkbox-row" style={{ marginBottom: "var(--np-space-4)" }}>
+          <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} />
+          <span>Pacote público (visível para novos comerciantes durante o onboarding)</span>
+        </label>
+
+        <fieldset style={{ border: "1px solid var(--np-border)", borderRadius: "var(--np-radius)", padding: "var(--np-space-3)", margin: "0 0 var(--np-space-4)" }}>
+          <legend style={{ padding: "0 6px", fontWeight: 600, fontSize: 13 }}>Módulos incluídos</legend>
+          <div className="stack-sm">
+            {boolDefs.map((def) => (
+              <label key={def.key} className="checkbox-row">
+                <input type="checkbox" checked={Boolean(enabledModules[def.key])} onChange={(e) => toggleModule(def.key, e.target.checked)} />
+                <span>
+                  <strong>{entitlementLabel(def.key)}</strong> <code className="mono subtle">{def.key}</code>
+                  {def.requires.length > 0 && (
+                    <span className="subtle" style={{ fontSize: 12 }}>
+                      {" "}
+                      (requer {def.requires.map(entitlementShortLabel).join(", ")})
+                    </span>
+                  )}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        {limitDefs.length > 0 && (
+          <fieldset style={{ border: "1px solid var(--np-border)", borderRadius: "var(--np-radius)", padding: "var(--np-space-3)", margin: "0 0 var(--np-space-4)" }}>
+            <legend style={{ padding: "0 6px", fontWeight: 600, fontSize: 13 }}>Limites numéricos (deixar vazio = sem limite)</legend>
+            <div className="grid-3">
+              {limitDefs.map((def) => (
+                <Field key={def.key} label={entitlementShortLabel(def.key)}>
+                  <input
+                    id={`limit-${def.key}`}
+                    className="input"
+                    type="number"
+                    min="0"
+                    value={limitValues[def.key] ?? ""}
+                    onChange={(e) => setLimitValues((prev) => ({ ...prev, [def.key]: e.target.value }))}
+                    placeholder="ilimitado"
+                  />
+                </Field>
+              ))}
+            </div>
+          </fieldset>
+        )}
+
+        {!isNew && (
+          <Alert tone="info">
+            Alterar módulos ou limites deste pacote não modifica retroactivamente o snapshot congelado de subscrições já activas. Para aplicar novas regras a uma empresa existente,
+            actualiza a subscrição da organização no separador Organizações.
+          </Alert>
+        )}
+
+        {error ? <ErrorNotice error={error} /> : null}
+        <div className="modal-footer">
+          <Button onClick={onClose} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={name.trim().length === 0 || (isNew && key.trim().length < 2)}>
+            {isNew ? "Criar pacote" : "Guardar alterações"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ManageSubscriptionModal({
+  organization,
+  plans,
+  onClose,
+  onUpdated,
+}: {
+  organization: AdminOrganizationSummary;
+  plans: Plan[];
+  onClose: () => void;
+  onUpdated: () => Promise<void>;
+}) {
+  const activePlans = plans.filter((p) => p.status === "ACTIVE");
+  const selectablePlans = activePlans.length > 0 ? activePlans : plans;
+
+  const [planKey, setPlanKey] = useState(organization.subscription?.planKey ?? selectablePlans[0]?.key ?? "");
+  const [toStatus, setToStatus] = useState<SubscriptionStatus>(
+    organization.subscription?.status === "PENDING" || !organization.subscription ? "ACTIVE" : organization.subscription.status,
+  );
+  const [periodDays, setPeriodDays] = useState("30");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const parsedDays = periodDays.trim() !== "" ? Number.parseInt(periodDays.trim(), 10) : undefined;
+      await transitionAdminSubscription(organization.id, {
+        toStatus,
+        ...(planKey ? { planKey } : {}),
+        ...(parsedDays && Number.isFinite(parsedDays) ? { periodDays: parsedDays } : {}),
+        ...(reason.trim() ? { reason: reason.trim() } : {}),
+      });
+      await onUpdated();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Subscrição: ${organization.name}`}
+      description="Transição auditada de estado e pacote. Activa subscrições pendentes ou altera o conjunto de módulos contratados."
+    >
+      <form onSubmit={submit}>
+        <Field label="Pacote / Plano">
+          <select id="admin-sub-plan" className="select" value={planKey} onChange={(e) => setPlanKey(e.target.value)} required>
+            {selectablePlans.length === 0 && <option value="">Nenhum pacote disponível</option>}
+            {selectablePlans.map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.name} ({p.key})
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        <div className="grid-2">
+          <Field label="Estado alvo">
+            <select id="admin-sub-status" className="select" value={toStatus} onChange={(e) => setToStatus(e.target.value as SubscriptionStatus)}>
+              {SUBSCRIPTION_STATUS_OPTIONS.map((st) => (
+                <option key={st} value={st}>
+                  {statusInfo("subscription", st).label} ({st})
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Validade (dias)" hint="Aplicado em Activa ou Experimental">
+            <input id="admin-sub-days" className="input" type="number" min="1" max="3660" value={periodDays} onChange={(e) => setPeriodDays(e.target.value)} />
+          </Field>
+        </div>
+
+        <Field label="Motivo para auditoria (opcional)">
+          <input
+            id="admin-sub-reason"
+            className="input"
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Ex.: Activação validada para testes comerciais"
+          />
+        </Field>
+
+        {error ? <ErrorNotice error={error} /> : null}
+        <div className="modal-footer">
+          <Button onClick={onClose} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!planKey}>
+            Aplicar transição
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

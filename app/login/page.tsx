@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getSupabaseClient } from "../../lib/supabase/client";
@@ -78,6 +79,14 @@ export default function LoginPage() {
         <Button type="submit" variant="primary" loading={submitting} style={{ width: "100%", justifyContent: "center" }}>
           {submitting ? "A entrar…" : "Entrar"}
         </Button>
+        <div className="stack-sm" style={{ marginTop: "var(--np-space-4)", textAlign: "center", fontSize: 13 }}>
+          <Link href="/forgot-password" className="muted">
+            Esqueceste a palavra-passe?
+          </Link>
+          <span className="subtle">
+            Ainda não tens conta? <Link href="/signup">Criar conta</Link>
+          </span>
+        </div>
       </form>
     </main>
   );

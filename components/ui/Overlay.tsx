@@ -8,6 +8,9 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 
 /** Esc closes, focus moves into the dialog and is trapped with Tab, and returns to the trigger on close. */
 function useDialogBehaviour(open: boolean, onClose: () => void, containerRef: React.RefObject<HTMLElement | null>) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
     const previouslyFocused = document.activeElement as HTMLElement | null;
@@ -17,7 +20,7 @@ function useDialogBehaviour(open: boolean, onClose: () => void, containerRef: Re
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
       } else if (event.key === "Tab" && container) {
         const items = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE));
         if (items.length === 0) return;
@@ -37,7 +40,7 @@ function useDialogBehaviour(open: boolean, onClose: () => void, containerRef: Re
       document.removeEventListener("keydown", onKeyDown);
       previouslyFocused?.focus?.();
     };
-  }, [open, onClose, containerRef]);
+  }, [open, containerRef]);
 }
 
 export function Modal({

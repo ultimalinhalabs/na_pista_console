@@ -13,9 +13,19 @@ const STATUS: Record<string, Record<string, { label: string; tone: BadgeTone }>>
   },
   order: {
     DRAFT: { label: "Rascunho", tone: "neutral" },
+    SUBMITTED: { label: "Recebido (online)", tone: "gold" },
     CONFIRMED: { label: "Confirmado", tone: "gold" },
     COMPLETED: { label: "Concluído", tone: "success" },
     CANCELED: { label: "Cancelado", tone: "neutral" },
+  },
+  visibility: {
+    PUBLIC: { label: "Público", tone: "success" },
+    PRIVATE: { label: "Privado", tone: "neutral" },
+  },
+  storefront: {
+    DRAFT: { label: "Rascunho", tone: "neutral" },
+    LIVE: { label: "Online", tone: "success" },
+    PAUSED: { label: "Pausada", tone: "warning" },
   },
   appointment: {
     SCHEDULED: { label: "Agendada", tone: "gold" },

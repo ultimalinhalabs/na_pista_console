@@ -5,7 +5,8 @@ import { useState } from "react";
 import { useSession } from "../../../../lib/session/SessionContext";
 import { roleCan } from "../../../../lib/permissions";
 import { archiveCategory, createCategory, listCategories, updateCategory } from "../../../../lib/api/categories";
-import type { Category } from "../../../../lib/api/types";
+import type { Category, Visibility } from "../../../../lib/api/types";
+import { slugify } from "../../../../lib/slug";
 import { useAsync } from "../../../../lib/useAsync";
 import { statusInfo } from "../../../../lib/status";
 import { LIST_LIMIT, ListPage, StatusFilter, useCreateFromUrl, type StatusFilterValue } from "../../../../components/patterns/ListPage";
@@ -61,8 +62,23 @@ export default function CategoriesPage() {
       rowKey={(c) => c.id}
       empty={{ title: "Nenhuma categoria encontrada." }}
       columns={[
-        { key: "name", header: "Nome", wrap: true, cell: (c) => <strong>{c.name}</strong> },
+        {
+          key: "name",
+          header: "Nome",
+          wrap: true,
+          cell: (c) => (
+            <div className="stack-sm" style={{ gap: 2 }}>
+              <strong>{c.name}</strong>
+              {c.slug && <code className="mono subtle" style={{ fontSize: 11 }}>/{c.slug}</code>}
+            </div>
+          ),
+        },
         { key: "description", header: "Descrição", wrap: true, cell: (c) => c.description ?? <span className="subtle">—</span> },
+        {
+          key: "visibility",
+          header: "Loja",
+          cell: (c) => <Badge tone={statusInfo("visibility", c.visibility ?? "PRIVATE").tone}>{statusInfo("visibility", c.visibility ?? "PRIVATE").label}</Badge>,
+        },
         { key: "status", header: "Estado", cell: (c) => <Badge tone={statusInfo("catalog", c.status).tone}>{statusInfo("catalog", c.status).label}</Badge> },
         {
           key: "actions",
@@ -125,10 +141,17 @@ export default function CategoriesPage() {
 function CategoryDialog({ organizationId, category, onClose, onSaved }: { organizationId: string; category: Category | null; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(category?.name ?? "");
   const [description, setDescription] = useState(category?.description ?? "");
+  const [visibility, setVisibility] = useState<Visibility>(category?.visibility ?? "PRIVATE");
+  const [slug, setSlug] = useState(category?.slug ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const toast = useToast();
+
+  function handleVisibilityChange(next: Visibility) {
+    setVisibility(next);
+    if (next === "PUBLIC" && !slug.trim()) setSlug(slugify(name));
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -139,12 +162,23 @@ function CategoryDialog({ organizationId, category, onClose, onSaved }: { organi
     setNameError(null);
     setSubmitting(true);
     setError(null);
+    const cleanSlug = slug.trim().toLowerCase();
     try {
       if (category) {
-        await updateCategory(organizationId, category.id, { name, description: description || null });
+        await updateCategory(organizationId, category.id, {
+          name: name.trim(),
+          description: description.trim() || null,
+          visibility,
+          slug: cleanSlug || null,
+        });
         toast.success("Categoria actualizada.");
       } else {
-        await createCategory(organizationId, { name, description: description || undefined });
+        await createCategory(organizationId, {
+          name: name.trim(),
+          description: description.trim() || undefined,
+          visibility,
+          ...(cleanSlug ? { slug: cleanSlug } : {}),
+        });
         toast.success("Categoria criada.");
       }
       onSaved();
@@ -164,6 +198,17 @@ function CategoryDialog({ organizationId, category, onClose, onSaved }: { organi
         <Field label="Descrição">
           <textarea id="category-description" className="textarea" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
+        <div className="grid-2">
+          <Field label="Visibilidade na loja">
+            <select id="category-visibility" className="select" value={visibility} onChange={(e) => handleVisibilityChange(e.target.value as Visibility)}>
+              <option value="PRIVATE">Privada</option>
+              <option value="PUBLIC">Pública na loja</option>
+            </select>
+          </Field>
+          <Field label="Slug (URL)">
+            <input id="category-slug" className="input mono" value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())} placeholder="ex.: hamburgueres" />
+          </Field>
+        </div>
         {error ? <ErrorNotice error={error} /> : null}
         <div className="modal-footer">
           <Button onClick={onClose}>Cancelar</Button>

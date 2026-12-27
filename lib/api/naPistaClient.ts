@@ -67,7 +67,12 @@ export interface Pagination {
 }
 
 /** A paginated list: the rows of one page plus the server's tenant-scoped totals. */
-export async function callNaPistaPage<T>(path: string): Promise<{ data: T[]; pagination: Pagination }> {
+export interface PageResult<T> {
+  data: T[];
+  pagination: Pagination;
+}
+
+export async function callNaPistaPage<T>(path: string): Promise<PageResult<T>> {
   const json = await requestNaPista("GET", path);
   return { data: json.data as T[], pagination: json.pagination as Pagination };
 }

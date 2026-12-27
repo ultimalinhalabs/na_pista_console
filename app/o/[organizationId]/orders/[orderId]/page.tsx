@@ -47,6 +47,8 @@ function OrderDetail({ organizationId, order, onChange }: { organizationId: stri
   const tz = useOrganizationTimezone(organizationId);
   const toast = useToast();
   const isDraft = order.status === "DRAFT";
+  const isSubmitted = order.status === "SUBMITTED";
+  const canConfirm = isDraft || isSubmitted;
   const editable = isDraft && canWrite;
   const customers = useAsync(() => listCustomers(organizationId, { status: "ACTIVE", limit: 100 }), [organizationId], { enabled: editable });
   const names = useCustomerNames(organizationId, order.customerId ? [order.customerId] : null);
@@ -101,18 +103,23 @@ function OrderDetail({ organizationId, order, onChange }: { organizationId: stri
       <ResourceHeader
         name={
           <>
-            Pedido <code className="mono">{order.id.slice(0, 8)}…</code>
+            Pedido <code className="mono">{order.publicId ?? `${order.id.slice(0, 8)}…`}</code>
           </>
         }
-        status={<Badge tone={status.tone}>{status.label}</Badge>}
+        status={
+          <span className="row">
+            <Badge tone={status.tone}>{status.label}</Badge>
+            {order.channel === "STOREFRONT" && <Badge tone="gold">Loja online</Badge>}
+          </span>
+        }
         subtitle={`Total ${formatMoney(order.total, order.currency)}`}
-        breadcrumbs={[{ label: "Pedidos", href: `/o/${organizationId}/orders` }, { label: order.id.slice(0, 8) }]}
+        breadcrumbs={[{ label: "Pedidos", href: `/o/${organizationId}/orders` }, { label: order.publicId ?? order.id.slice(0, 8) }]}
         actions={
           canWrite ? (
             <>
-              {isDraft && (
+              {canConfirm && (
                 <Button variant="primary" disabled={busy || order.items.length === 0} onClick={() => setTransition("confirm")}>
-                  Confirmar pedido
+                  {isSubmitted ? "Aceitar e confirmar pedido" : "Confirmar pedido"}
                 </Button>
               )}
               {order.status === "CONFIRMED" && (
@@ -120,9 +127,9 @@ function OrderDetail({ organizationId, order, onChange }: { organizationId: stri
                   Concluir
                 </Button>
               )}
-              {(isDraft || order.status === "CONFIRMED") && (
+              {(canConfirm || order.status === "CONFIRMED") && (
                 <Button variant="danger" disabled={busy} onClick={() => setTransition("cancel")}>
-                  {order.status === "CONFIRMED" ? "Cancelar (repõe stock)" : "Cancelar"}
+                  {order.status === "CONFIRMED" ? "Cancelar (repõe stock)" : isSubmitted ? "Recusar pedido" : "Cancelar"}
                 </Button>
               )}
             </>
@@ -149,9 +156,16 @@ function OrderDetail({ organizationId, order, onChange }: { organizationId: stri
             ) : null}
             <DetailList
               items={[
-                ...(editable
-                  ? []
-                  : [{ label: "Cliente", value: order.customerId ? <Link href={`/o/${organizationId}/customers/${order.customerId}`}>{names[order.customerId] ?? "…"}</Link> : "Sem cliente (venda anónima/balcão)" }]),
+                ...(order.customerContact
+                  ? [
+                      { label: "Cliente (online)", value: `${order.customerContact.name} · ${order.customerContact.phone}${order.customerContact.email ? ` · ${order.customerContact.email}` : ""}` },
+                    ]
+                  : editable
+                    ? []
+                    : [{ label: "Cliente", value: order.customerId ? <Link href={`/o/${organizationId}/customers/${order.customerId}`}>{names[order.customerId] ?? "…"}</Link> : "Sem cliente (venda anónima/balcão)" }]),
+                ...(order.fulfillment ? [{ label: "Modalidade", value: order.fulfillment === "DELIVERY" ? "Entrega" : "Levantamento" }] : []),
+                ...(order.locationSnapshot ? [{ label: "Ponto de atendimento", value: `${order.locationSnapshot.name}${order.locationSnapshot.phone ? ` (${order.locationSnapshot.phone})` : ""}` }] : []),
+                ...(order.customerNote ? [{ label: "Nota do cliente", value: order.customerNote }] : []),
                 { label: "Total", value: <strong>{formatMoney(order.total, order.currency)}</strong> },
                 { label: "Artigos", value: String(order.items.length) },
               ]}
@@ -181,7 +195,21 @@ function OrderDetail({ organizationId, order, onChange }: { organizationId: stri
           rowKey={(i) => i.id}
           empty={{ title: "Nenhum artigo ainda.", description: editable ? "Adiciona produtos acima antes de confirmar." : undefined }}
           columns={[
-            { key: "product", header: "Produto", wrap: true, cell: (i) => i.productName },
+            {
+              key: "product",
+              header: "Produto",
+              wrap: true,
+              cell: (i) => (
+                <span>
+                  {i.productName}
+                  {i.variantSnapshot ? (
+                    <span className="badge" style={{ marginLeft: 8 }}>
+                      {i.variantSnapshot.label}
+                    </span>
+                  ) : null}
+                </span>
+              ),
+            },
             {
               key: "qty",
               header: "Quantidade",

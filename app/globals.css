@@ -605,3 +605,43 @@ a.stat:hover { border-color: var(--np-foreground-subtle); color: inherit; }
 
 .section-heading { font-size: 15px; margin: var(--np-space-6) 0 var(--np-space-3); }
 [id] { scroll-margin-top: 80px; }
+
+
+/* =====================================================================
+ * Catalog, Media Upload, Variants & Storefront Studio
+ * ===================================================================== */
+
+.segmented { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--np-border); border-radius: var(--np-radius-sm); background: var(--np-surface); }
+.segmented-option { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 0; border-radius: calc(var(--np-radius-sm) - 2px); background: transparent; color: var(--np-foreground-muted); cursor: pointer; font-size: 13px; font-family: inherit; }
+.segmented-option:hover { color: var(--np-foreground); }
+.segmented-option[aria-checked="true"] { background: var(--np-gold-muted-bg); color: var(--np-gold); font-weight: 600; }
+
+.product-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: var(--np-space-4); }
+@media (max-width: 600px) { .product-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.product-card { display: flex; flex-direction: column; background: var(--np-surface); border: 1px solid var(--np-border); border-radius: var(--np-radius); overflow: hidden; transition: border-color 0.15s ease, transform 0.15s ease; }
+.product-card:hover { border-color: var(--np-foreground-subtle); transform: translateY(-1px); }
+.product-card-archived { opacity: 0.78; background: var(--np-background-carvao); }
+.product-card-media { position: relative; aspect-ratio: 4 / 3; background: var(--np-surface-graphite); overflow: hidden; display: grid; place-items: center; }
+.product-card-media img { width: 100%; height: 100%; display: block; }
+.product-card-badges { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none; }
+.product-card-body { display: flex; flex-direction: column; gap: var(--np-space-2); padding: var(--np-space-4); flex: 1; }
+.product-card-title { font-size: 15px; font-weight: 600; color: var(--np-foreground); line-height: 1.3; }
+.product-card-title:hover { color: var(--np-gold); }
+.product-card-price { font-size: 16px; font-weight: 600; color: var(--np-gold); font-variant-numeric: tabular-nums; }
+.product-card-footer { display: flex; gap: var(--np-space-2); padding: var(--np-space-3) var(--np-space-4); border-top: 1px solid var(--np-border); align-items: center; }
+
+.image-dropzone { border: 1.5px dashed var(--np-border); border-radius: var(--np-radius); padding: var(--np-space-4); background: var(--np-background-carvao); display: flex; flex-direction: column; align-items: center; gap: var(--np-space-2); text-align: center; cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
+.image-dropzone:hover, .image-dropzone[data-drag="true"] { border-color: var(--np-gold); background: var(--np-gold-muted-bg); }
+.image-preview-frame { position: relative; width: 100%; aspect-ratio: 4 / 3; border-radius: var(--np-radius); border: 1px solid var(--np-border); background: var(--np-background-carvao); overflow: hidden; display: grid; place-items: center; }
+.image-preview-frame img { width: 100%; height: 100%; display: block; }
+
+.product-detail-layout { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: var(--np-space-5); align-items: start; }
+@media (max-width: 960px) { .product-detail-layout { grid-template-columns: minmax(0, 1fr); } }
+
+.pagination { display: flex; align-items: center; justify-content: space-between; gap: var(--np-space-3); flex-wrap: wrap; margin-top: var(--np-space-4); }
+.pagination-range { margin: 0; font-size: 13px; color: var(--np-foreground-muted); font-variant-numeric: tabular-nums; }
+.pagination-page { font-size: 13px; color: var(--np-foreground-muted); padding: 0 var(--np-space-2); font-variant-numeric: tabular-nums; }
+
+.checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.checklist li { display: flex; align-items: center; gap: 8px; }

@@ -1,5 +1,5 @@
-import { callNaPista } from "./naPistaClient";
-import type { Category } from "./types";
+import { callNaPista, callNaPistaPage, type PageResult } from "./naPistaClient";
+import type { Category, Visibility } from "./types";
 
 export function listCategories(organizationId: string, filters: { status?: "ACTIVE" | "ARCHIVED"; limit?: number } = {}) {
   const params = new URLSearchParams();
@@ -9,7 +9,21 @@ export function listCategories(organizationId: string, filters: { status?: "ACTI
   return callNaPista<Category[]>("GET", `/organizations/${organizationId}/categories${qs ? `?${qs}` : ""}`);
 }
 
-export function createCategory(organizationId: string, input: { name: string; description?: string }) {
+export function listCategoriesPage(
+  organizationId: string,
+  filters: { status?: "ACTIVE" | "ARCHIVED"; page?: number; pageSize?: number; sort?: "createdAt" | "name"; order?: "asc" | "desc" } = {},
+): Promise<PageResult<Category>> {
+  const params = new URLSearchParams();
+  if (filters.status) params.set("status", filters.status);
+  if (filters.page) params.set("page", String(filters.page));
+  if (filters.pageSize) params.set("pageSize", String(filters.pageSize));
+  if (filters.sort) params.set("sort", filters.sort);
+  if (filters.order) params.set("order", filters.order);
+  const qs = params.toString();
+  return callNaPistaPage<Category>(`/organizations/${organizationId}/categories${qs ? `?${qs}` : ""}`);
+}
+
+export function createCategory(organizationId: string, input: { name: string; description?: string; visibility?: Visibility; slug?: string }) {
   return callNaPista<Category>("POST", `/organizations/${organizationId}/categories`, input);
 }
 
@@ -17,7 +31,10 @@ export function archiveCategory(organizationId: string, categoryId: string) {
   return callNaPista<Category>("DELETE", `/organizations/${organizationId}/categories/${categoryId}`);
 }
 
-/** F29: PATCH was supported by the API (name/description/status) but unused by the UI — enables edit and reactivate. */
-export function updateCategory(organizationId: string, categoryId: string, patch: { name?: string; description?: string | null; status?: "ACTIVE" | "ARCHIVED" }) {
+export function updateCategory(
+  organizationId: string,
+  categoryId: string,
+  patch: { name?: string; description?: string | null; status?: "ACTIVE" | "ARCHIVED"; visibility?: Visibility; slug?: string | null },
+) {
   return callNaPista<Category>("PATCH", `/organizations/${organizationId}/categories/${categoryId}`, patch);
 }

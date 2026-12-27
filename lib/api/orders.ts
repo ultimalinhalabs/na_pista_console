@@ -1,9 +1,10 @@
 import { callNaPista, callNaPistaPage } from "./naPistaClient";
-import type { Order, OrderStatus, OrderSummary } from "./types";
+import type { Order, OrderChannel, OrderStatus, OrderSummary } from "./types";
 
-export function listOrders(organizationId: string, filters: { status?: OrderStatus; customerId?: string; limit?: number } = {}) {
+export function listOrders(organizationId: string, filters: { status?: OrderStatus; channel?: OrderChannel; customerId?: string; limit?: number } = {}) {
   const params = new URLSearchParams();
   if (filters.status) params.set("status", filters.status);
+  if (filters.channel) params.set("channel", filters.channel);
   if (filters.customerId) params.set("customerId", filters.customerId);
   if (filters.limit) params.set("limit", String(filters.limit));
   const qs = params.toString();

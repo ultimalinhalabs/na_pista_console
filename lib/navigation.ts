@@ -41,8 +41,9 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Catálogo",
     items: [
-      { label: "Produtos", path: "/products", permission: "products.read", module: "catalog", keywords: "products" },
+      { label: "Produtos", path: "/products", permission: "products.read", module: "catalog", keywords: "products imagens variantes" },
       { label: "Categorias", path: "/categories", permission: "categories.read", module: "catalog", keywords: "categories" },
+      { label: "Loja Online", path: "/storefront", permission: "storefront.read", module: "catalog", keywords: "storefront loja publica vitrine pontos atendimento" },
       { label: "Serviços", path: "/services", permission: "services.read", module: "services", keywords: "services" },
       { label: "Profissionais", path: "/professionals", permission: "professionals.read", module: "services", keywords: "professionals staff equipa" },
     ],

@@ -8,7 +8,7 @@ import { roleCan } from "../../../../lib/permissions";
 import { createOrder, listOrders } from "../../../../lib/api/orders";
 import { listCustomers } from "../../../../lib/api/customers";
 import { listProducts } from "../../../../lib/api/products";
-import type { OrderStatus } from "../../../../lib/api/types";
+import type { OrderChannel, OrderStatus } from "../../../../lib/api/types";
 import { useAsync } from "../../../../lib/useAsync";
 import { useCustomerNames } from "../../../../lib/useCustomerNames";
 import { statusInfo } from "../../../../lib/status";
@@ -22,9 +22,9 @@ import { Field, SearchInput } from "../../../../components/ui/Form";
 import { Modal } from "../../../../components/ui/Overlay";
 import { Alert, ErrorNotice } from "../../../../components/ui/Feedback";
 
-const ORDER_STATUSES: OrderStatus[] = ["DRAFT", "CONFIRMED", "COMPLETED", "CANCELED"];
+const ORDER_STATUSES: OrderStatus[] = ["SUBMITTED", "DRAFT", "CONFIRMED", "COMPLETED", "CANCELED"];
 
-/** Orders: list by status (the API filters by status/customer, newest first), create a DRAFT and continue in its detail page. */
+/** Orders: list by status & channel (backoffice + online storefront queue). */
 export default function OrdersPage() {
   const params = useParams<{ organizationId: string }>();
   const org = params.organizationId;
@@ -32,15 +32,16 @@ export default function OrdersPage() {
   const { identity } = useSession();
   const roleKey = identity?.memberships.find((m) => m.organizationId === org)?.roleKey;
   const [statusFilter, setStatusFilter] = useState<"" | OrderStatus>("");
+  const [channelFilter, setChannelFilter] = useState<"" | OrderChannel>("");
   const [showCreate, setShowCreate] = useCreateFromUrl();
-  const orders = useAsync(() => listOrders(org, { status: statusFilter || undefined, limit: LIST_LIMIT }), [org, statusFilter]);
+  const orders = useAsync(() => listOrders(org, { status: statusFilter || undefined, channel: channelFilter || undefined, limit: LIST_LIMIT }), [org, statusFilter, channelFilter]);
   const names = useCustomerNames(org, orders.data?.map((o) => o.customerId) ?? null);
   const tz = useOrganizationTimezone(org);
 
   return (
     <ListPage
       title="Pedidos"
-      description="Vendas de produtos: rascunho → confirmado (consome stock) → concluído. Os preços ficam fixados no momento em que cada artigo é adicionado."
+      description="Pedidos de balcão (rascunho → confirmado → concluído) e encomendas da Loja Online (recebido → confirmado → concluído). O stock é descontado na confirmação."
       moduleName="Pedidos"
       primaryAction={
         roleCan(roleKey, "orders.create") ? (
@@ -50,21 +51,55 @@ export default function OrdersPage() {
         ) : undefined
       }
       filters={
-        <select className="select" aria-label="Estado" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "" | OrderStatus)}>
-          <option value="">Todos os estados</option>
-          {ORDER_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {statusInfo("order", s).label}
-            </option>
-          ))}
-        </select>
+        <>
+          <select className="select" aria-label="Origem" value={channelFilter} onChange={(e) => setChannelFilter(e.target.value as "" | OrderChannel)}>
+            <option value="">Todas as origens</option>
+            <option value="STOREFRONT">Loja online</option>
+            <option value="BACKOFFICE">Balcão / interno</option>
+          </select>
+          <select className="select" aria-label="Estado" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "" | OrderStatus)}>
+            <option value="">Todos os estados</option>
+            {ORDER_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {statusInfo("order", s).label}
+              </option>
+            ))}
+          </select>
+        </>
       }
       state={orders}
       rowKey={(o) => o.id}
       empty={{ title: "Nenhum pedido encontrado." }}
       columns={[
-        { key: "id", header: "Pedido", cell: (o) => <Link href={`/o/${org}/orders/${o.id}`}><code className="mono">{o.id.slice(0, 8)}…</code></Link> },
-        { key: "customer", header: "Cliente", wrap: true, cell: (o) => (o.customerId ? names[o.customerId] ?? "…" : <span className="subtle">Sem cliente</span>) },
+        { key: "id", header: "Pedido", cell: (o) => <Link href={`/o/${org}/orders/${o.id}`}><code className="mono">{o.publicId ?? `${o.id.slice(0, 8)}…`}</code></Link> },
+        {
+          key: "channel",
+          header: "Origem",
+          cell: (o) =>
+            o.channel === "STOREFRONT" ? (
+              <span>
+                <Badge tone="gold">Loja online</Badge>
+                {o.locationSnapshot ? <span className="subtle"> · {o.locationSnapshot.name}</span> : null}
+              </span>
+            ) : (
+              <span className="subtle">Balcão</span>
+            ),
+        },
+        {
+          key: "customer",
+          header: "Cliente",
+          wrap: true,
+          cell: (o) =>
+            o.customerContact ? (
+              <span>
+                {o.customerContact.name} <span className="subtle">({o.customerContact.phone})</span>
+              </span>
+            ) : o.customerId ? (
+              names[o.customerId] ?? "…"
+            ) : (
+              <span className="subtle">Sem cliente</span>
+            ),
+        },
         { key: "status", header: "Estado", cell: (o) => <Badge tone={statusInfo("order", o.status).tone}>{statusInfo("order", o.status).label}</Badge> },
         { key: "total", header: "Total", numeric: true, cell: (o) => formatMoney(o.total, o.currency) },
         { key: "created", header: "Criado em", cell: (o) => (tz.timezone ? localDateTime(o.createdAt, tz.timezone) : new Date(o.createdAt).toLocaleString("pt-PT")) },

@@ -1,9 +1,13 @@
+export type Visibility = "PRIVATE" | "PUBLIC";
+
 export interface Category {
   id: string;
   organizationId: string;
   name: string;
   description: string | null;
   status: "ACTIVE" | "ARCHIVED";
+  visibility?: Visibility;
+  slug?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -22,6 +26,46 @@ export interface Customer {
 
 export type ProductUnit = "UNIT" | "KG" | "G" | "L" | "ML";
 
+export interface ProductPrimaryImage {
+  id: string;
+  mime: string;
+  width: number;
+  height: number;
+  alt: string;
+  fit: "cover" | "contain";
+  version: string;
+  publicUrl: string | null;
+}
+
+export interface ProductImage {
+  id: string;
+  mime: string;
+  width: number;
+  height: number;
+  byteSize: number;
+  sha256: string;
+  alt: string;
+  fit: "cover" | "contain";
+  publicUrl: string | null;
+  createdAt: string;
+}
+
+export interface ProductVariant {
+  id: string;
+  organizationId: string;
+  productId: string;
+  slug: string;
+  label: string;
+  sizeAmount: string;
+  sizeUnit: ProductUnit;
+  price: string | null;
+  status: "ACTIVE" | "ARCHIVED";
+  visibility: Visibility;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Product {
   id: string;
   organizationId: string;
@@ -32,6 +76,10 @@ export interface Product {
   /** ADR-031: nullable — a Product without a price cannot be added to an Order yet. */
   price: string | null;
   status: "ACTIVE" | "ARCHIVED";
+  visibility?: Visibility;
+  slug?: string | null;
+  primaryImage?: ProductPrimaryImage | null;
+  variantCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -63,8 +111,10 @@ export interface StockMovement {
   createdAt: string;
 }
 
-/** F23 (ADR-032): DRAFT -> CONFIRMED -> COMPLETED; CANCELED from DRAFT or CONFIRMED. */
-export type OrderStatus = "DRAFT" | "CONFIRMED" | "COMPLETED" | "CANCELED";
+/** F23 (ADR-032) + ADR-066: DRAFT (backoffice) or SUBMITTED (storefront) -> CONFIRMED -> COMPLETED | CANCELED. */
+export type OrderStatus = "DRAFT" | "SUBMITTED" | "CONFIRMED" | "COMPLETED" | "CANCELED";
+export type OrderChannel = "BACKOFFICE" | "STOREFRONT";
+export type FulfillmentMethod = "PICKUP" | "DELIVERY";
 
 export interface OrderItem {
   id: string;
@@ -73,6 +123,8 @@ export interface OrderItem {
   productId: string;
   /** ADR-031: a snapshot taken when the item was added — never the Product's current name. */
   productName: string;
+  variantId?: string | null;
+  variantSnapshot?: { slug: string; label: string; sizeAmount: string; sizeUnit: string } | null;
   quantity: string;
   /** ADR-031: a snapshot taken when the item was added — never the Product's current price. */
   unitPrice: string;
@@ -86,11 +138,66 @@ export interface Order {
   organizationId: string;
   customerId: string | null;
   status: OrderStatus;
+  channel?: OrderChannel;
+  storefrontId?: string | null;
+  publicId?: string | null;
+  customerContact?: { name: string; phone: string; email?: string | null } | null;
+  fulfillment?: FulfillmentMethod | null;
+  customerNote?: string | null;
+  storefrontLocationId?: string | null;
+  locationSnapshot?: { slug: string; name: string; phone: string | null } | null;
+  paymentStatus?: "NOT_REQUIRED" | "PENDING" | "PAID" | "FAILED" | "REFUNDED";
+  submittedAt?: string | null;
   /** ADR-030: a creation-time snapshot of the Organization's operating currency (AOA in this phase). */
   currency: string;
   subtotal: string;
   total: string;
   items: OrderItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuditEvent {
+  id: string;
+  organizationId: string;
+  actorType: string;
+  actorId: string;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  metadata?: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface Storefront {
+  id: string;
+  organizationId: string;
+  handle: string;
+  name: string;
+  status: "DRAFT" | "LIVE" | "PAUSED";
+  appearance: Record<string, unknown>;
+  fulfillmentMethods: FulfillmentMethod[];
+  pickupInstructions: string | null;
+  paymentNotice: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StorefrontMediaItem extends ProductImage {
+  role: "LOGO" | "HERO";
+}
+
+export interface StorefrontLocation {
+  id: string;
+  organizationId: string;
+  storefrontId: string;
+  slug: string;
+  name: string;
+  phone: string | null;
+  openingHours: { days: number[]; opens: string; closes: string }[];
+  timezone: string;
+  status: "ACTIVE" | "INACTIVE";
+  position: number;
   createdAt: string;
   updatedAt: string;
 }

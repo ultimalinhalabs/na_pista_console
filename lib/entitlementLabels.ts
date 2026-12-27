@@ -13,6 +13,8 @@ export const ENTITLEMENT_LABELS: Record<string, { label: string; short: string }
   "orders.enabled": { label: "Pedidos e Encomendas", short: "Pedidos" },
   "customers.enabled": { label: "Clientes", short: "Clientes" },
   "services.enabled": { label: "Serviços, Profissionais e Marcações", short: "Serviços" },
+  "storefront.enabled": { label: "Loja Pública (Storefront)", short: "Loja Pública" },
+  "storefront.checkout.enabled": { label: "Checkout Público Online", short: "Checkout Online" },
   "products.max": { label: "Limite de produtos", short: "Máx. produtos" },
   "services.max": { label: "Limite de serviços", short: "Máx. serviços" },
   "members.max": { label: "Limite de membros da equipa", short: "Máx. membros" },

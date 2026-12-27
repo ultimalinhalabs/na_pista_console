@@ -53,6 +53,7 @@ export default function OverviewPage() {
   const today = tz.timezone ? todayIn(tz.timezone) : null;
 
   const appointments = useAsync(() => listAppointments(org, { from: today!, to: today! }), [org, today], { enabled: can("appointments.read") && Boolean(today) });
+  const submittedOrders = useAsync(() => countOrders(org, { status: "SUBMITTED" }), [org], { enabled: can("orders.read") });
   const draftOrders = useAsync(() => countOrders(org, { status: "DRAFT" }), [org], { enabled: can("orders.read") });
   const confirmedOrders = useAsync(() => countOrders(org, { status: "CONFIRMED" }), [org], { enabled: can("orders.read") });
   const recentOrders = useAsync(() => listOrders(org, { limit: 5 }), [org], { enabled: can("orders.read") });
@@ -61,7 +62,10 @@ export default function OverviewPage() {
   const names = useAppointmentNames(org, appointments.data);
 
   const scheduled = appointments.data?.filter((a) => a.status === "SCHEDULED") ?? null;
-  const openOrders = draftOrders.data != null && confirmedOrders.data != null ? draftOrders.data + confirmedOrders.data : null;
+  const openOrders =
+    submittedOrders.data != null && draftOrders.data != null && confirmedOrders.data != null
+      ? submittedOrders.data + draftOrders.data + confirmedOrders.data
+      : null;
   const base = `/o/${org}`;
 
   return (
@@ -81,6 +85,13 @@ export default function OverviewPage() {
         }
       />
 
+      {can("orders.read") && (submittedOrders.data ?? 0) > 0 && (
+        <Alert tone="warning" title={`${submittedOrders.data} ${submittedOrders.data === 1 ? "encomenda online a aguardar confirmação" : "encomendas online a aguardar confirmação"}`}>
+          Revê e confirma as encomendas recebidas da Loja Online para descontar stock e iniciar preparação.{" "}
+          <Link href={`${base}/orders?status=SUBMITTED`}>Abrir fila online →</Link>
+        </Alert>
+      )}
+
       {can("scheduling.read") && !tz.loading && !tz.error && !tz.timezone && (
         <Alert tone="warning" title="Fuso horário por configurar">
           Sem fuso horário não é possível gerir horários nem marcações. <Link href={`${base}/settings`}>Configurar em Definições</Link>
@@ -91,7 +102,7 @@ export default function OverviewPage() {
         {can("appointments.read") && (
           <Stat label="Marcações hoje" value={tz.loading ? <Skeleton width={48} height={26} /> : tz.timezone ? (scheduled ? formatCount(scheduled.length) : appointments.error ? "—" : <Skeleton width={48} height={26} />) : "—"} hint={tz.loading || tz.timezone ? "por realizar (agendadas)" : "requer fuso horário"} href={`${base}/appointments`} />
         )}
-        {can("orders.read") && <Stat label="Pedidos em aberto" value={draftOrders.error || confirmedOrders.error ? "—" : countLabel(openOrders)} hint="rascunho + confirmados" href={`${base}/orders`} />}
+        {can("orders.read") && <Stat label="Pedidos em aberto" value={submittedOrders.error || draftOrders.error || confirmedOrders.error ? "—" : countLabel(openOrders)} hint="recebidos + rascunho + confirmados" href={`${base}/orders`} />}
         {can("inventory.read") && <Stat label="Produtos sem stock" value={zeroStock.error ? "—" : countLabel(zeroStock.data?.pagination.total)} hint="saldo igual a zero" href={`${base}/inventory`} />}
         {can("customers.read") && <Stat label="Clientes activos" value={customers.error ? "—" : countLabel(customers.data)} href={`${base}/customers`} />}
       </div>

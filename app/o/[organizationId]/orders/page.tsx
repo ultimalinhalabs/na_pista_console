@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useSession } from "../../../../lib/session/SessionContext";
 import { roleCan } from "../../../../lib/permissions";
@@ -29,9 +29,13 @@ export default function OrdersPage() {
   const params = useParams<{ organizationId: string }>();
   const org = params.organizationId;
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialStatus = searchParams.get("status");
   const { identity } = useSession();
   const roleKey = identity?.memberships.find((m) => m.organizationId === org)?.roleKey;
-  const [statusFilter, setStatusFilter] = useState<"" | OrderStatus>("");
+  const [statusFilter, setStatusFilter] = useState<"" | OrderStatus>(
+    initialStatus && ORDER_STATUSES.includes(initialStatus as OrderStatus) ? (initialStatus as OrderStatus) : "",
+  );
   const [channelFilter, setChannelFilter] = useState<"" | OrderChannel>("");
   const [showCreate, setShowCreate] = useCreateFromUrl();
   const orders = useAsync(() => listOrders(org, { status: statusFilter || undefined, channel: channelFilter || undefined, limit: LIST_LIMIT }), [org, statusFilter, channelFilter]);

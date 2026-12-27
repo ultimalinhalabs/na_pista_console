@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ExternalLink, MapPin, Plus, Trash2, Truck } from "lucide-react";
 import { useSession } from "../../../../lib/session/SessionContext";
 import { roleCan } from "../../../../lib/permissions";
+import { getOrganizationEntitlements } from "../../../../lib/api/subscriptions";
 import {
   getStorefront,
   getStorefrontLogistics,
@@ -50,6 +52,9 @@ export default function StorefrontPage() {
   const media = useAsync(() => listStorefrontMedia(org), [org], { enabled: canRead });
   const locations = useAsync(() => listStorefrontLocations(org), [org], { enabled: canRead });
   const logistics = useAsync(() => getStorefrontLogistics(org), [org], { enabled: canRead });
+  const entitlements = useAsync(() => getOrganizationEntitlements(org), [org], { enabled: canRead });
+  const storefrontPlanEnabled = entitlements.data?.entitlements.find((e) => e.key === "storefront.enabled")?.value;
+  const checkoutPlanEnabled = entitlements.data?.entitlements.find((e) => e.key === "storefront.checkout.enabled")?.value;
 
   const [name, setName] = useState("");
   const [handle, setHandle] = useState("");
@@ -161,6 +166,17 @@ export default function StorefrontPage() {
       />
 
       {sf.error ? <ErrorNotice error={sf.error} /> : null}
+      {storefrontPlanEnabled === false ? (
+        <Alert tone="warning" title="Loja Online não incluída no plano actual">
+          Podes preparar a configuração em rascunho, mas a publicação pública requer o plano <strong>Pró</strong> ou <strong>Enterprise</strong>.{" "}
+          <Link href={`/o/${org}/settings/plan`}>Gerir plano →</Link>
+        </Alert>
+      ) : checkoutPlanEnabled === false ? (
+        <Alert tone="info" title="Catálogo online activo · Checkout online requer plano Enterprise">
+          A tua loja pública mostra o catálogo aos visitantes, mas o checkout directo online está disponível no plano <strong>Enterprise</strong>.{" "}
+          <Link href={`/o/${org}/settings/plan`}>Ver planos →</Link>
+        </Alert>
+      ) : null}
       {sf.loading && sf.data === undefined ? (
         <Skeleton height={180} />
       ) : (

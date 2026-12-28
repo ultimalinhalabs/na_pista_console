@@ -31,3 +31,4 @@ backup*.sql
 *.db
 /build/
 /dist/
+users_test.txt

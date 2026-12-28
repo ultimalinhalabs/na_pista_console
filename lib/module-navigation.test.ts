@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { buildCommands } from "../components/shell/CommandMenu";
 import type { OrganizationModules } from "./api/types";
+import type { BusinessModel } from "./businessModel";
 import { moduleEnabled, visibleNav } from "./navigation";
 
 /** Na Pista ADR-070 (audit 2026-10-20): the Console shows only the modules the organization's plan enables. */
-const labels = (role: string, modules?: OrganizationModules | null) => visibleNav(role, modules).flatMap((g) => g.items.map((i) => i.label));
+const labels = (role: string, modules?: OrganizationModules | null, businessModel?: BusinessModel | null) =>
+  visibleNav(role, modules, businessModel).flatMap((g) => g.items.map((i) => i.label));
 const CATALOG_ONLY: OrganizationModules = { catalog: true, orders: false, customers: false, services: false };
 const SERVICES_ONLY: OrganizationModules = { catalog: false, orders: false, customers: true, services: true };
 const ALL: OrganizationModules = { catalog: true, orders: true, customers: true, services: true };
@@ -45,5 +47,37 @@ describe("module-aware navigation (ADR-070)", () => {
     expect(cmds.some((c) => c.includes("Serviços"))).toBe(false);
     const all = buildCommands("org-a", "OWNER", ALL).map((c) => c.label);
     expect(all).toEqual(expect.arrayContaining(["Nova marcação", "Novo pedido", "Novo produto", "Novo cliente"]));
+  });
+});
+
+describe("business-model navigation filter (PRODUCTS | SERVICES | HYBRID)", () => {
+  it("PRODUCTS hides services, professionals, appointments and scheduling even when the plan includes all modules", () => {
+    const groups = visibleNav("OWNER", ALL, "PRODUCTS");
+    const items = groups.flatMap((g) => g.items.map((i) => i.label));
+    expect(groups.some((g) => g.label === "Agenda")).toBe(false);
+    expect(items).toEqual(expect.arrayContaining(["Produtos", "Categorias", "Loja Online", "Pedidos", "Pagamentos (GPO)", "Inventário", "Clientes", "Organização"]));
+    for (const hidden of ["Serviços", "Profissionais", "Marcações", "Horários e disponibilidade"]) {
+      expect(items).not.toContain(hidden);
+    }
+    const cmds = buildCommands("org-a", "OWNER", ALL, "PRODUCTS").map((c) => c.label);
+    expect(cmds).toEqual(expect.arrayContaining(["Novo produto", "Novo pedido", "Novo cliente"]));
+    expect(cmds).not.toContain("Nova marcação");
+  });
+
+  it("SERVICES hides products, categories, storefront, inventory, orders and GPO payments even on an ALL-module plan", () => {
+    const items = labels("OWNER", ALL, "SERVICES");
+    expect(items).toEqual(expect.arrayContaining(["Serviços", "Profissionais", "Marcações", "Horários e disponibilidade", "Clientes", "Organização"]));
+    for (const hidden of ["Produtos", "Categorias", "Loja Online", "Pedidos", "Pagamentos (GPO)", "Inventário"]) {
+      expect(items).not.toContain(hidden);
+    }
+    const cmds = buildCommands("org-a", "OWNER", ALL, "SERVICES").map((c) => c.label);
+    expect(cmds).toEqual(expect.arrayContaining(["Nova marcação", "Novo cliente"]));
+    expect(cmds).not.toContain("Novo pedido");
+    expect(cmds).not.toContain("Novo produto");
+  });
+
+  it("HYBRID shows both products and services modules", () => {
+    const items = labels("OWNER", ALL, "HYBRID");
+    expect(items).toEqual(expect.arrayContaining(["Produtos", "Pedidos", "Serviços", "Marcações", "Horários e disponibilidade"]));
   });
 });

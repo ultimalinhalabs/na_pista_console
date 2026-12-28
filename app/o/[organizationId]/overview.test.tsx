@@ -33,9 +33,22 @@ vi.mock("../../../lib/api/platform", () => ({ listMembers: api.listMembers, upda
 const { useSessionMock, refreshIdentity } = vi.hoisted(() => ({ useSessionMock: vi.fn(), refreshIdentity: vi.fn() }));
 vi.mock("../../../lib/session/SessionContext", () => ({ useSession: useSessionMock }));
 
-function asRole(roleKey: string) {
+function asRole(roleKey: string, businessModel?: "PRODUCTS" | "SERVICES" | "HYBRID") {
   useSessionMock.mockReturnValue({
-    identity: { userId: "u-1", email: "ana@exemplo.ao", memberships: [{ membershipId: "m-1", organizationId: "org-a", organizationName: "Barbearia Central", roleKey, status: "active" }] },
+    identity: {
+      userId: "u-1",
+      email: "ana@exemplo.ao",
+      memberships: [
+        {
+          membershipId: "m-1",
+          organizationId: "org-a",
+          organizationName: "Barbearia Central",
+          roleKey,
+          status: "active",
+          ...(businessModel ? { organization: { id: "org-a", name: "Barbearia Central", slug: "barbearia-central", businessModel, status: "active" } } : {}),
+        },
+      ],
+    },
     refreshIdentity,
   });
 }
@@ -103,6 +116,32 @@ describe("Overview", () => {
     await waitFor(() => expect(api.countOrders).toHaveBeenCalled());
     expect(screen.queryByRole("link", { name: "Nova marcação" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Novo pedido" })).not.toBeInTheDocument();
+  });
+
+  it("PRODUCTS business model hides appointments and timezone warnings, focusing only on orders, stock and customers", async () => {
+    asRole("OWNER", "PRODUCTS");
+    api.getOrganizationSettings.mockResolvedValue(null);
+    render(<OverviewPage />);
+    await waitFor(() => expect(within(stat("Pedidos em aberto")).getByText("3")).toBeInTheDocument());
+    expect(within(stat("Produtos sem stock")).getByText("1")).toBeInTheDocument();
+    expect(within(stat("Clientes activos")).getByText("137")).toBeInTheDocument();
+    expect(screen.queryByText("Marcações hoje")).not.toBeInTheDocument();
+    expect(screen.queryByText("Fuso horário por configurar")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Nova marcação" })).not.toBeInTheDocument();
+    expect(api.listAppointments).not.toHaveBeenCalled();
+  });
+
+  it("SERVICES business model hides orders and inventory, focusing on appointments and customers", async () => {
+    asRole("OWNER", "SERVICES");
+    render(<OverviewPage />);
+    await waitFor(() => expect(within(stat("Marcações hoje")).getByText("1")).toBeInTheDocument());
+    expect(within(stat("Clientes activos")).getByText("137")).toBeInTheDocument();
+    expect(screen.queryByText("Pedidos em aberto")).not.toBeInTheDocument();
+    expect(screen.queryByText("Produtos sem stock")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Novo pedido" })).not.toBeInTheDocument();
+    expect(api.countOrders).not.toHaveBeenCalled();
+    expect(api.listOrders).not.toHaveBeenCalled();
+    expect(api.listInventoryPage).not.toHaveBeenCalled();
   });
 });
 

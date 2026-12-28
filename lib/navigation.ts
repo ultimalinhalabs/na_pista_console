@@ -1,6 +1,9 @@
 import type { OrganizationModules } from "./api/types";
+import { includesProducts, includesServices, type BusinessModel } from "./businessModel";
 import { roleCan } from "./permissions";
 import { platformRoleCan } from "./platformPermissions";
+
+export type BusinessArea = "products" | "services";
 
 export interface NavItem {
   label: string;
@@ -12,6 +15,8 @@ export interface NavItem {
   platformPermission?: string;
   /** Na Pista module the organization's plan must enable (ADR-070; UX only — the API refuses anyway) */
   module?: keyof OrganizationModules;
+  /** Operational area filter based on the organization's declared business model (PRODUCTS | SERVICES | HYBRID). */
+  businessArea?: BusinessArea;
   /** extra words the command menu matches */
   keywords?: string;
 }
@@ -32,26 +37,26 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Operação",
     items: [
-      { label: "Pedidos", path: "/orders", permission: "orders.read", module: "orders", keywords: "orders encomendas vendas" },
-      { label: "Pagamentos (GPO)", path: "/payments", permission: "payments.read", keywords: "payments gpo emis multicaixa comissoes extracto" },
-      { label: "Marcações", path: "/appointments", permission: "appointments.read", module: "services", keywords: "appointments agenda calendario booking" },
+      { label: "Pedidos", path: "/orders", permission: "orders.read", module: "orders", businessArea: "products", keywords: "orders encomendas vendas" },
+      { label: "Pagamentos (GPO)", path: "/payments", permission: "payments.read", businessArea: "products", keywords: "payments gpo emis multicaixa comissoes extracto" },
+      { label: "Marcações", path: "/appointments", permission: "appointments.read", module: "services", businessArea: "services", keywords: "appointments agenda calendario booking" },
       { label: "Clientes", path: "/customers", permission: "customers.read", module: "customers", keywords: "customers" },
-      { label: "Inventário", path: "/inventory", permission: "inventory.read", module: "catalog", keywords: "inventory stock" },
+      { label: "Inventário", path: "/inventory", permission: "inventory.read", module: "catalog", businessArea: "products", keywords: "inventory stock" },
     ],
   },
   {
     label: "Catálogo",
     items: [
-      { label: "Produtos", path: "/products", permission: "products.read", module: "catalog", keywords: "products imagens variantes" },
-      { label: "Categorias", path: "/categories", permission: "categories.read", module: "catalog", keywords: "categories" },
-      { label: "Loja Online", path: "/storefront", permission: "storefront.read", module: "catalog", keywords: "storefront loja publica vitrine pontos atendimento" },
-      { label: "Serviços", path: "/services", permission: "services.read", module: "services", keywords: "services" },
-      { label: "Profissionais", path: "/professionals", permission: "professionals.read", module: "services", keywords: "professionals staff equipa" },
+      { label: "Produtos", path: "/products", permission: "products.read", module: "catalog", businessArea: "products", keywords: "products imagens variantes" },
+      { label: "Categorias", path: "/categories", permission: "categories.read", module: "catalog", businessArea: "products", keywords: "categories" },
+      { label: "Loja Online", path: "/storefront", permission: "storefront.read", module: "catalog", businessArea: "products", keywords: "storefront loja publica vitrine pontos atendimento" },
+      { label: "Serviços", path: "/services", permission: "services.read", module: "services", businessArea: "services", keywords: "services" },
+      { label: "Profissionais", path: "/professionals", permission: "professionals.read", module: "services", businessArea: "services", keywords: "professionals staff equipa" },
     ],
   },
   {
     label: "Agenda",
-    items: [{ label: "Horários e disponibilidade", path: "/scheduling", permission: "scheduling.read", module: "services", keywords: "scheduling horario disponibilidade excepcoes availability" }],
+    items: [{ label: "Horários e disponibilidade", path: "/scheduling", permission: "scheduling.read", module: "services", businessArea: "services", keywords: "scheduling horario disponibilidade excepcoes availability" }],
   },
   {
     label: "Integrações",
@@ -66,7 +71,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Definições",
     items: [
-      { label: "Organização", path: "/settings", keywords: "settings organization timezone fuso horario" },
+      { label: "Organização", path: "/settings", keywords: "settings organization timezone fuso horario modalidade" },
       { label: "Notificações", path: "/settings/notifications", permission: "notifications.read", keywords: "notifications email smtp brevo alertas clientes" },
       { label: "Plano e subscrição", path: "/settings/plan", platformPermission: "subscription.read", keywords: "plan subscription pacote subscricao modulos limites" },
       { label: "Equipa", path: "/settings/team", platformPermission: "membership.read", keywords: "team members membros roles" },
@@ -84,14 +89,25 @@ export function moduleEnabled(module: keyof OrganizationModules | undefined, mod
   return !module || !modules || modules[module];
 }
 
-export function visibleNav(roleKey: string | undefined, modules?: OrganizationModules | null): NavGroup[] {
+export function businessAreaEnabled(area: BusinessArea | undefined, businessModel: BusinessModel | null | undefined): boolean {
+  if (!area) return true;
+  if (area === "products") return includesProducts(businessModel);
+  return includesServices(businessModel);
+}
+
+export function visibleNav(
+  roleKey: string | undefined,
+  modules?: OrganizationModules | null,
+  businessModel?: BusinessModel | null,
+): NavGroup[] {
   return NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter(
       (item) =>
         (!item.permission || roleCan(roleKey, item.permission)) &&
         (!item.platformPermission || platformRoleCan(roleKey, item.platformPermission)) &&
-        moduleEnabled(item.module, modules),
+        moduleEnabled(item.module, modules) &&
+        businessAreaEnabled(item.businessArea, businessModel),
     ),
   })).filter((group) => group.items.length > 0);
 }

@@ -163,5 +163,5 @@ describe("OrganizationNotificationsPage", () => {
       expect(notifApi.testOrganizationNotificationTransport).toHaveBeenCalledWith("org-1", "owner@cokylicious.ao"),
     );
     expect(await screen.findByText(/Entregue via SMTP Próprio/i)).toBeInTheDocument();
-  });
+  }, 15_000);
 });

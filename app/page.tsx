@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "../lib/session/SessionContext";
 import { createOrganization, listMyInvitations } from "../lib/api/platform";
+import { BUSINESS_MODEL_OPTIONS, businessModelShortLabel, type BusinessModel } from "../lib/businessModel";
 import { useAsync } from "../lib/useAsync";
 import { ROLE_LABELS, statusInfo } from "../lib/status";
 import { Button, ButtonLink } from "../components/ui/Button";
@@ -110,6 +111,9 @@ export default function HomePage() {
                 <span className="truncate" style={{ flex: 1, fontWeight: 500 }}>
                   {m.organizationName}
                 </span>
+                {m.organization?.businessModel && (
+                  <Badge tone="gold">{businessModelShortLabel(m.organization.businessModel)}</Badge>
+                )}
                 {m.organization?.status === "suspended" && <Badge tone={statusInfo("organization", "SUSPENDED").tone}>Suspensa</Badge>}
                 <span className="badge">{ROLE_LABELS[m.roleKey] ?? m.roleKey}</span>
               </Link>
@@ -135,16 +139,19 @@ export default function HomePage() {
 function CreateOrganizationModal({ onClose, onCreated }: { onClose: () => void; onCreated: (organizationId: string) => Promise<void> }) {
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
+  const [businessModel, setBusinessModel] = useState<BusinessModel | "">("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!businessModel) return;
     setBusy(true);
     setError(null);
     try {
       const org = await createOrganization({
         name: name.trim(),
+        businessModel,
         ...(slug.trim() ? { slug: slug.trim().toLowerCase() } : {}),
       });
       await onCreated(org.id);
@@ -156,11 +163,66 @@ function CreateOrganizationModal({ onClose, onCreated }: { onClose: () => void; 
   }
 
   return (
-    <Modal open onClose={onClose} title="Nova organização" description="Cria a tua empresa no Na Pista. Ficarás automaticamente como Proprietário e poderás escolher o plano de seguida.">
-      <form onSubmit={submit}>
+    <Modal
+      open
+      size="lg"
+      onClose={onClose}
+      title="Nova organização"
+      description="Cria a tua empresa no Na Pista e escolhe como ela vai operar para apresentarmos apenas os módulos relevantes no painel."
+    >
+      <form onSubmit={submit} className="stack">
         <Field label="Nome da empresa">
           <input id="org-name" className="input" required maxLength={200} placeholder="Ex.: Padaria O Partir do Pão" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
+
+        <fieldset style={{ border: "none", padding: 0, margin: 0 }}>
+          <legend style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>
+            Modalidade de negócio <span style={{ color: "var(--np-danger)" }}>*</span>
+          </legend>
+          <p className="subtle" style={{ fontSize: 12, marginTop: 0, marginBottom: 10 }}>
+            Escolhe se a empresa vai vender produtos, prestar serviços ou actuar nas duas frentes. Podes alterar esta opção a qualquer momento nas Definições.
+          </p>
+          <div className="stack-sm" role="radiogroup" aria-label="Modalidade de negócio">
+            {BUSINESS_MODEL_OPTIONS.map((opt) => {
+              const selected = businessModel === opt.value;
+              return (
+                <label
+                  key={opt.value}
+                  className="card"
+                  style={{
+                    cursor: "pointer",
+                    margin: 0,
+                    padding: "var(--np-space-3)",
+                    borderColor: selected ? "var(--np-accent)" : "var(--np-border)",
+                    background: selected ? "color-mix(in srgb, var(--np-accent) 7%, var(--np-surface))" : undefined,
+                  }}
+                >
+                  <div className="row" style={{ alignItems: "flex-start", gap: 10 }}>
+                    <input
+                      type="radio"
+                      name="businessModel"
+                      value={opt.value}
+                      checked={selected}
+                      onChange={() => setBusinessModel(opt.value)}
+                      style={{ marginTop: 3 }}
+                      required
+                    />
+                    <div className="stack-sm" style={{ gap: 2 }}>
+                      <strong>{opt.label}</strong>
+                      <span className="muted" style={{ fontSize: 13 }}>
+                        {opt.summary}
+                      </span>
+                      <span className="subtle" style={{ fontSize: 12 }}>
+                        {opt.modulesHint}
+                      </span>
+                    </div>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+
         <Field label="Identificador (slug, opcional)" hint="Gerado automaticamente a partir do nome se deixares em branco. Apenas letras minúsculas, números e hífen.">
           <input id="org-slug" className="input" maxLength={80} placeholder="ex.: o-partir-do-pao" value={slug} onChange={(e) => setSlug(e.target.value)} />
         </Field>
@@ -169,7 +231,7 @@ function CreateOrganizationModal({ onClose, onCreated }: { onClose: () => void; 
           <Button onClick={onClose} disabled={busy}>
             Cancelar
           </Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={name.trim().length === 0}>
+          <Button type="submit" variant="primary" loading={busy} disabled={name.trim().length === 0 || !businessModel}>
             Criar e escolher plano
           </Button>
         </div>

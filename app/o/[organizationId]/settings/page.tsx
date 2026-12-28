@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useSession } from "../../../../lib/session/SessionContext";
+import { BUSINESS_MODEL_OPTIONS, includesServices, type BusinessModel } from "../../../../lib/businessModel";
 import { roleCan } from "../../../../lib/permissions";
 import { platformRoleCan } from "../../../../lib/platformPermissions";
 import { getOrganizationSettings, updateOrganizationSettings } from "../../../../lib/api/organizationSettings";
@@ -24,27 +25,37 @@ function supportedTimezones(): string[] {
   }
 }
 
-/** Organization profile — managed directly in Na Pista (`PATCH /v1/organizations/:id`, OWNER/ADMIN). */
+/** Organization profile & declared business model — managed directly in Na Pista (`PATCH /v1/organizations/:id`, OWNER/ADMIN). */
 function OrganizationProfile({ organizationId, canEdit }: { organizationId: string; canEdit: boolean }) {
   const organization = useAsync(() => getOrganization(organizationId), [organizationId]);
   const [name, setName] = useState("");
+  const [businessModel, setBusinessModel] = useState<BusinessModel>("HYBRID");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const toast = useToast();
   const { refreshIdentity } = useSession();
 
   useEffect(() => {
-    if (organization.data) setName(organization.data.name);
+    if (organization.data) {
+      setName(organization.data.name);
+      setBusinessModel(organization.data.businessModel ?? "HYBRID");
+    }
   }, [organization.data]);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (!organization.data) return;
     setSaving(true);
     setError(null);
     try {
-      organization.setData(await updateOrganization(organizationId, { name: name.trim() }));
+      const currentModel = organization.data.businessModel ?? "HYBRID";
+      const payload: { name?: string; businessModel?: BusinessModel } = {};
+      if (name.trim() !== organization.data.name) payload.name = name.trim();
+      if (businessModel !== currentModel) payload.businessModel = businessModel;
+
+      organization.setData(await updateOrganization(organizationId, payload));
       await refreshIdentity();
-      toast.success("Nome da organização actualizado.");
+      toast.success("Perfil e modalidade da organização actualizados.");
     } catch (err) {
       setError(err);
     } finally {
@@ -54,12 +65,57 @@ function OrganizationProfile({ organizationId, canEdit }: { organizationId: stri
 
   if (organization.error) return <ErrorNotice error={organization.error} />;
   if (!organization.data) return <Skeleton height={60} />;
-  const dirty = name.trim() !== organization.data.name && name.trim().length > 0;
+  const currentModel = organization.data.businessModel ?? "HYBRID";
+  const dirty = (name.trim() !== organization.data.name && name.trim().length > 0) || businessModel !== currentModel;
   return (
-    <form className="card" onSubmit={save}>
+    <form className="card stack" onSubmit={save}>
       <Field label="Nome">
         <input id="organization-name" className="input" value={name} onChange={(e) => setName(e.target.value)} disabled={!canEdit} maxLength={200} required />
       </Field>
+
+      <fieldset style={{ border: "none", padding: 0, margin: 0 }}>
+        <legend style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Modalidade de negócio</legend>
+        <p className="subtle" style={{ fontSize: 12, marginTop: 0, marginBottom: 10 }}>
+          Define quais módulos aparecem na navegação e na Visão Geral. Alterar a modalidade nunca apaga dados existentes.
+        </p>
+        <div className="grid-3" role="radiogroup" aria-label="Modalidade de negócio">
+          {BUSINESS_MODEL_OPTIONS.map((opt) => {
+            const selected = businessModel === opt.value;
+            return (
+              <label
+                key={opt.value}
+                className="card"
+                style={{
+                  cursor: canEdit ? "pointer" : "default",
+                  margin: 0,
+                  padding: "var(--np-space-3)",
+                  borderColor: selected ? "var(--np-accent)" : "var(--np-border)",
+                  background: selected ? "color-mix(in srgb, var(--np-accent) 7%, var(--np-surface))" : undefined,
+                }}
+              >
+                <div className="row" style={{ alignItems: "flex-start", gap: 8 }}>
+                  <input
+                    type="radio"
+                    name="organizationBusinessModel"
+                    value={opt.value}
+                    checked={selected}
+                    onChange={() => setBusinessModel(opt.value)}
+                    disabled={!canEdit}
+                    style={{ marginTop: 3 }}
+                  />
+                  <div className="stack-sm" style={{ gap: 4 }}>
+                    <strong>{opt.label}</strong>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      {opt.summary}
+                    </span>
+                  </div>
+                </div>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+
       <DetailList
         items={[
           {
@@ -76,9 +132,9 @@ function OrganizationProfile({ organizationId, canEdit }: { organizationId: stri
       />
       {error ? <ErrorNotice error={error} /> : null}
       {canEdit && (
-        <div style={{ marginTop: "var(--np-space-4)" }}>
-          <Button type="submit" loading={saving} disabled={!dirty}>
-            Guardar nome
+        <div>
+          <Button type="submit" variant="primary" loading={saving} disabled={!dirty}>
+            Guardar alterações
           </Button>
         </div>
       )}
@@ -97,7 +153,9 @@ function OrganizationProfile({ organizationId, canEdit }: { organizationId: stri
 export default function OrganizationSettingsPage() {
   const params = useParams<{ organizationId: string }>();
   const { identity } = useSession();
-  const roleKey = identity?.memberships.find((m) => m.organizationId === params.organizationId)?.roleKey;
+  const membership = identity?.memberships.find((m) => m.organizationId === params.organizationId);
+  const roleKey = membership?.roleKey;
+  const usesServices = includesServices(membership?.organization?.businessModel);
   const canEdit = roleCan(roleKey, "scheduling.update");
   const timezones = useMemo(supportedTimezones, []);
 
@@ -179,8 +237,10 @@ export default function OrganizationSettingsPage() {
             </datalist>
 
             {settings === null && !error && (
-              <Alert tone="warning" title="Fuso horário por configurar">
-                Ainda não configurado. A disponibilidade dos Profissionais ficará bloqueada até guardares um fuso horário.
+              <Alert tone={usesServices ? "warning" : "info"} title="Fuso horário por configurar">
+                {usesServices
+                  ? "Ainda não configurado. A disponibilidade dos Profissionais ficará bloqueada até guardares um fuso horário."
+                  : "Ainda não configurado. Opcional para vendas de produtos, mas recomendado (ex.: Africa/Luanda) para exibir datas e horas locais nos pedidos."}
               </Alert>
             )}
             {error ? <ErrorNotice error={error} /> : null}

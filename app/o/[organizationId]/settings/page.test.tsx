@@ -19,13 +19,20 @@ vi.mock("../../../../lib/api/organizationSettings", () => ({
   updateOrganizationSettings: updateOrganizationSettingsMock,
 }));
 
-// F29: the page now also shows the UL Platform organization profile (its own data source).
+// F29: the page now also shows the organization profile & business model (its own data source).
+const { getOrganizationMock, updateOrganizationMock } = vi.hoisted(() => ({
+  getOrganizationMock: vi.fn(),
+  updateOrganizationMock: vi.fn(),
+}));
 vi.mock("../../../../lib/api/platform", () => ({
-  getOrganization: vi.fn().mockResolvedValue({ id: "org-a", name: "Barbearia Central", slug: "barbearia-central", createdAt: "", updatedAt: "" }),
-  updateOrganization: vi.fn(),
+  getOrganization: getOrganizationMock,
+  updateOrganization: updateOrganizationMock,
 }));
 
-const { useSessionMock } = vi.hoisted(() => ({ useSessionMock: vi.fn() }));
+const { useSessionMock, refreshIdentityMock } = vi.hoisted(() => ({
+  useSessionMock: vi.fn(),
+  refreshIdentityMock: vi.fn(),
+}));
 vi.mock("../../../../lib/session/SessionContext", () => ({
   useSession: useSessionMock,
 }));
@@ -43,11 +50,21 @@ function settings(overrides: Partial<OrganizationSettings> = {}): OrganizationSe
 function mockSession(roleKey: string | undefined) {
   useSessionMock.mockReturnValue({
     identity: { memberships: roleKey ? [{ organizationId: "org-a", roleKey }] : [] },
+    refreshIdentity: refreshIdentityMock,
   });
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  getOrganizationMock.mockResolvedValue({
+    id: "org-a",
+    name: "Barbearia Central",
+    slug: "barbearia-central",
+    businessModel: "HYBRID",
+    status: "ACTIVE",
+    createdAt: "",
+    updatedAt: "",
+  });
 });
 
 describe("OrganizationSettingsPage — loading/organization context", () => {
@@ -124,5 +141,28 @@ describe("OrganizationSettingsPage — save / validation / permissions", () => {
     await waitFor(() => expect(screen.getByLabelText("Fuso horário")).toHaveValue("Africa/Luanda"));
     expect(screen.getByLabelText("Fuso horário")).toBeDisabled();
     expect(screen.queryByText("Guardar")).not.toBeInTheDocument();
+  });
+
+  it("OWNER can switch organization business model and refresh identity immediately", async () => {
+    mockSession("OWNER");
+    getOrganizationSettingsMock.mockResolvedValue(settings({ timezone: "Africa/Luanda" }));
+    updateOrganizationMock.mockResolvedValue({
+      id: "org-a",
+      name: "Barbearia Central",
+      slug: "barbearia-central",
+      businessModel: "PRODUCTS",
+      status: "ACTIVE",
+      createdAt: "",
+      updatedAt: "",
+    });
+    const user = userEvent.setup();
+    render(<OrganizationSettingsPage />);
+
+    const productsRadio = await screen.findByRole("radio", { name: /Venda de Produtos/i });
+    await user.click(productsRadio);
+    await user.click(screen.getByRole("button", { name: "Guardar alterações" }));
+
+    await waitFor(() => expect(updateOrganizationMock).toHaveBeenCalledWith("org-a", { businessModel: "PRODUCTS" }));
+    expect(refreshIdentityMock).toHaveBeenCalled();
   });
 });

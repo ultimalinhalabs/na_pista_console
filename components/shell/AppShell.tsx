@@ -11,6 +11,7 @@ import { platformRoleCan } from "../../lib/platformPermissions";
 import { evaluateSubscriptionDeadline } from "../../lib/subscriptionDeadlines";
 import type { PlatformIdentity, PlatformMembership } from "../../lib/api/platformClient";
 import type { OrganizationModules } from "../../lib/api/types";
+import { businessModelShortLabel } from "../../lib/businessModel";
 import { activeNavPath, visibleNav } from "../../lib/navigation";
 import { ROLE_LABELS } from "../../lib/status";
 import { useAsync } from "../../lib/useAsync";
@@ -37,6 +38,7 @@ function Sidebar({ organizationId, membership, memberships, modules, onNavigate 
   const active = activeNavPath(pathname, organizationId);
   const base = `/o/${organizationId}`;
   const env = environmentLabel();
+  const businessModel = membership.organization?.businessModel;
   return (
     <nav className="sidebar" aria-label="Navegação principal">
       <div className="row" style={{ padding: "var(--np-space-2)" }}>
@@ -48,7 +50,7 @@ function Sidebar({ organizationId, membership, memberships, modules, onNavigate 
         {env && <span className="badge" title={`API: ${NA_PISTA_API_URL}`}>{env}</span>}
       </div>
       <OrganizationSwitcher current={membership} memberships={memberships} />
-      {visibleNav(membership.roleKey, modules).map((group, index) => (
+      {visibleNav(membership.roleKey, modules, businessModel).map((group, index) => (
         <div key={group.label ?? `group-${index}`}>
           {group.label && <div className="sidebar-group-label">{group.label}</div>}
           {group.items.map((item) => (
@@ -74,8 +76,9 @@ function OrganizationSwitcher({ current, memberships }: { current: PlatformMembe
           <span className="truncate" style={{ fontWeight: 600 }}>
             {current.organizationName}
           </span>
-          <span className="subtle" style={{ fontSize: 12 }}>
+          <span className="subtle truncate" style={{ fontSize: 12 }}>
             {ROLE_LABELS[current.roleKey] ?? current.roleKey}
+            {current.organization?.businessModel ? ` · ${businessModelShortLabel(current.organization.businessModel)}` : ""}
           </span>
         </span>
       }
@@ -249,7 +252,14 @@ export function AppShell({
       <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} label="Navegação">
         <Sidebar organizationId={organizationId} membership={membership} memberships={identity.memberships} modules={modules} onNavigate={() => setDrawerOpen(false)} />
       </Drawer>
-      <CommandMenu organizationId={organizationId} roleKey={membership.roleKey} modules={modules} open={commandOpen} onOpenChange={setCommandOpen} />
+      <CommandMenu
+        organizationId={organizationId}
+        roleKey={membership.roleKey}
+        modules={modules}
+        businessModel={membership.organization?.businessModel}
+        open={commandOpen}
+        onOpenChange={setCommandOpen}
+      />
     </div>
   );
 }

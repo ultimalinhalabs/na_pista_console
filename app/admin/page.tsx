@@ -32,6 +32,7 @@ import {
 } from "../../lib/api/notifications";
 import type { Plan, PlanEntitlement, SubscriptionStatus } from "../../lib/api/subscriptions";
 import { entitlementLabel, entitlementShortLabel, formatPlanPrice, splitEntitlements } from "../../lib/entitlementLabels";
+import { businessModelShortLabel } from "../../lib/businessModel";
 import { useAsync } from "../../lib/useAsync";
 import { statusInfo } from "../../lib/status";
 import { PageHeader, Section } from "../../components/patterns/Page";
@@ -273,7 +274,10 @@ function PlatformAdminContent() {
                   wrap: true,
                   cell: (o) => (
                     <div className="stack-sm" style={{ gap: 2 }}>
-                      <strong>{o.name}</strong>
+                      <div className="row" style={{ gap: 6 }}>
+                        <strong>{o.name}</strong>
+                        {o.businessModel && <Badge tone="neutral">{businessModelShortLabel(o.businessModel)}</Badge>}
+                      </div>
                       <code className="mono subtle" style={{ fontSize: 12 }}>
                         {o.slug}
                       </code>

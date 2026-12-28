@@ -1,3 +1,4 @@
+import type { BusinessModel } from "../businessModel";
 import { callNaPista } from "./naPistaClient";
 
 /**
@@ -57,6 +58,7 @@ export interface Organization {
   id: string;
   name: string;
   slug: string;
+  businessModel?: BusinessModel;
   status: "ACTIVE" | "SUSPENDED" | "ARCHIVED";
   createdAt: string;
   updatedAt: string;
@@ -90,13 +92,13 @@ export async function listApplicationScopes(): Promise<{ application: { key: str
 }
 
 // ---- organization & team ----
-export function createOrganization(input: { name: string; slug?: string }) {
+export function createOrganization(input: { name: string; slug?: string; businessModel?: BusinessModel }) {
   return callNaPista<Organization>("POST", "/organizations", input);
 }
 export function getOrganization(organizationId: string) {
   return callNaPista<Organization>("GET", `/organizations/${organizationId}`);
 }
-export function updateOrganization(organizationId: string, input: { name: string }) {
+export function updateOrganization(organizationId: string, input: { name?: string; businessModel?: BusinessModel }) {
   return callNaPista<Organization>("PATCH", `/organizations/${organizationId}`, input);
 }
 export function listMembers(organizationId: string) {

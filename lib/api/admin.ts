@@ -1,3 +1,4 @@
+import type { BusinessModel } from "../businessModel";
 import { callNaPista } from "./naPistaClient";
 import type { GpoAddonPlan, OwnGpoIntegration } from "./payments";
 import type { Organization } from "./platform";
@@ -15,6 +16,7 @@ export interface AdminOrganizationSummary {
   id: string;
   name: string;
   slug: string;
+  businessModel?: BusinessModel;
   status: "ACTIVE" | "SUSPENDED" | "ARCHIVED";
   activeMemberCount: number;
   subscription: {

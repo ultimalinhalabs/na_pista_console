@@ -1,5 +1,6 @@
 "use client";
 
+import type { BusinessModel } from "../businessModel";
 import { getSupabaseClient } from "../supabase/client";
 import { callNaPista, NA_PISTA_API_URL } from "./naPistaClient";
 
@@ -19,6 +20,7 @@ export interface PlatformMembership {
     id: string;
     name: string;
     slug: string;
+    businessModel?: BusinessModel;
     status: "active" | "suspended";
   };
 }

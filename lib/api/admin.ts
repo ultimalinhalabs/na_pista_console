@@ -1,4 +1,5 @@
 import { callNaPista } from "./naPistaClient";
+import type { GpoAddonPlan } from "./payments";
 import type { Organization } from "./platform";
 import type { Plan, PlanEntitlement, Subscription, SubscriptionStatus } from "./subscriptions";
 import type { OrganizationModules } from "./types";
@@ -85,4 +86,46 @@ export function updateAdminOrganizationStatus(
   input: { status: "ACTIVE" | "SUSPENDED" | "ARCHIVED"; reason?: string },
 ) {
   return callNaPista<Organization>("PATCH", `/admin/organizations/${organizationId}/status`, input);
+}
+
+export interface AdminPaymentsOverview {
+  gatewayConfigured: boolean;
+  settledByPurpose: Array<{
+    domain: "PLATFORM_BILLING" | "COMMERCE_ORDER";
+    purpose: "SUBSCRIPTION_PLAN" | "GPO_ADDON" | "STOREFRONT_ORDER";
+    count: number;
+    totalAmount: string;
+  }>;
+  activeGpoOrganizationsByTier: Array<{
+    gpoPlanKey: string;
+    activeCount: number;
+  }>;
+  commerceLedgerTotals: {
+    totalGross: string;
+    totalPlatformFees: string;
+    totalMerchantNet: string;
+  };
+}
+
+export function listAdminGpoPlans() {
+  return callNaPista<GpoAddonPlan[]>("GET", "/admin/gpo-plans");
+}
+
+export function updateAdminGpoPlan(
+  planId: string,
+  input: {
+    name?: string;
+    description?: string | null;
+    monthlyPriceMinor?: number;
+    commissionRateBps?: number;
+    billingPeriodDays?: number | null;
+    status?: "ACTIVE" | "ARCHIVED";
+    position?: number;
+  },
+) {
+  return callNaPista<GpoAddonPlan>("PATCH", `/admin/gpo-plans/${planId}`, input);
+}
+
+export function getAdminPaymentsOverview() {
+  return callNaPista<AdminPaymentsOverview>("GET", "/admin/payments/overview");
 }

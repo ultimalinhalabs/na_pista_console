@@ -6,15 +6,19 @@ import { useRouter } from "next/navigation";
 import { useSession } from "../../lib/session/SessionContext";
 import {
   createAdminPlan,
+  getAdminPaymentsOverview,
   listAdminEntitlementDefinitions,
+  listAdminGpoPlans,
   listAdminOrganizations,
   listAdminPlans,
   transitionAdminSubscription,
+  updateAdminGpoPlan,
   updateAdminOrganizationStatus,
   updateAdminPlan,
   type AdminEntitlementDefinition,
   type AdminOrganizationSummary,
 } from "../../lib/api/admin";
+import { formatAoaDecimal, type GpoAddonPlan } from "../../lib/api/payments";
 import type { Plan, PlanEntitlement, SubscriptionStatus } from "../../lib/api/subscriptions";
 import { entitlementLabel, entitlementShortLabel, formatPlanPrice, splitEntitlements } from "../../lib/entitlementLabels";
 import { useAsync } from "../../lib/useAsync";
@@ -54,10 +58,11 @@ function PlatformAdminContent() {
   const { loading, authenticated, identity, signOut } = useSession();
   const router = useRouter();
   const toast = useToast();
-  const [tab, setTab] = useState<"organizations" | "plans">("organizations");
+  const [tab, setTab] = useState<"organizations" | "plans" | "gpo">("organizations");
   const [orgQuery, setOrgQuery] = useState("");
 
   const [editingPlan, setEditingPlan] = useState<Plan | "new" | null>(null);
+  const [editingGpoPlan, setEditingGpoPlan] = useState<GpoAddonPlan | null>(null);
   const [managingOrg, setManagingOrg] = useState<AdminOrganizationSummary | null>(null);
   const [statusTarget, setStatusTarget] = useState<{ org: AdminOrganizationSummary; nextStatus: "ACTIVE" | "SUSPENDED" } | null>(null);
   const [statusReason, setStatusReason] = useState("");
@@ -71,6 +76,8 @@ function PlatformAdminContent() {
   const definitions = useAsync(() => listAdminEntitlementDefinitions(), [], { enabled: isAdmin });
   const plans = useAsync(() => listAdminPlans(), [], { enabled: isAdmin });
   const organizations = useAsync(() => listAdminOrganizations(), [], { enabled: isAdmin });
+  const gpoPlans = useAsync(() => listAdminGpoPlans(), [], { enabled: isAdmin });
+  const paymentsOverview = useAsync(() => getAdminPaymentsOverview(), [], { enabled: isAdmin });
 
   const filteredOrganizations = useMemo(() => {
     const list = organizations.data ?? [];
@@ -118,6 +125,7 @@ function PlatformAdminContent() {
 
   const orgList = organizations.data ?? [];
   const planList = plans.data ?? [];
+  const gpoPlanList = gpoPlans.data ?? [];
   const activeSubs = orgList.filter((o) => o.subscription && (o.subscription.status === "ACTIVE" || o.subscription.status === "TRIALING")).length;
   const pendingSubs = orgList.filter((o) => o.subscription?.status === "PENDING").length;
 
@@ -165,6 +173,9 @@ function PlatformAdminContent() {
         </button>
         <button type="button" role="tab" className="tab" aria-selected={tab === "plans"} onClick={() => setTab("plans")}>
           Pacotes e Módulos ({planList.length})
+        </button>
+        <button type="button" role="tab" className="tab" aria-selected={tab === "gpo"} onClick={() => setTab("gpo")}>
+          Pagamentos EMIS GPO ({gpoPlanList.length})
         </button>
       </div>
 
@@ -272,7 +283,7 @@ function PlatformAdminContent() {
             />
           )}
         </Section>
-      ) : (
+      ) : tab === "plans" ? (
         <>
           <Section
             title="Pacotes comerciais e de teste"
@@ -410,6 +421,147 @@ function PlatformAdminContent() {
             )}
           </Section>
         </>
+      ) : null}
+
+      {tab === "gpo" && (
+        <>
+          <Section
+            title="Estado global de pagamentos EMIS GPO"
+            description="Separação entre receita da plataforma (subscrições e add-ons GPO — Domínio A) e vendas dos comerciantes com comissão automática (Domínio B)."
+          >
+            {paymentsOverview.error ? (
+              <ErrorNotice error={paymentsOverview.error} />
+            ) : (
+              <div className="grid-4">
+                <Stat
+                  label="Gateway EMIS GPO"
+                  value={
+                    paymentsOverview.data ? (
+                      <Badge tone={paymentsOverview.data.gatewayConfigured ? "success" : "warning"}>
+                        {paymentsOverview.data.gatewayConfigured ? "Configurado" : "Aguarda token"}
+                      </Badge>
+                    ) : (
+                      "…"
+                    )
+                  }
+                  hint={paymentsOverview.data?.gatewayConfigured ? "NA_PISTA_GPO_FRAME_TOKEN activo" : "Definir NA_PISTA_GPO_FRAME_TOKEN"}
+                />
+                <Stat
+                  label="Lojas com GPO activo"
+                  value={
+                    paymentsOverview.data
+                      ? String(paymentsOverview.data.activeGpoOrganizationsByTier.reduce((s, r) => s + r.activeCount, 0))
+                      : "…"
+                  }
+                  hint={
+                    paymentsOverview.data && paymentsOverview.data.activeGpoOrganizationsByTier.length > 0
+                      ? paymentsOverview.data.activeGpoOrganizationsByTier.map((r) => `${r.gpoPlanKey}: ${r.activeCount}`).join(" · ")
+                      : "Nenhuma loja activa ainda"
+                  }
+                />
+                <Stat
+                  label="Volume comércio (GPO)"
+                  value={paymentsOverview.data ? formatAoaDecimal(paymentsOverview.data.commerceLedgerTotals.totalGross) : "…"}
+                  hint={
+                    paymentsOverview.data
+                      ? `Líquido comerciantes: ${formatAoaDecimal(paymentsOverview.data.commerceLedgerTotals.totalMerchantNet)}`
+                      : undefined
+                  }
+                />
+                <Stat
+                  label="Comissões Na Pista"
+                  value={paymentsOverview.data ? formatAoaDecimal(paymentsOverview.data.commerceLedgerTotals.totalPlatformFees) : "…"}
+                  hint="Total retido sobre vendas pagas"
+                />
+              </div>
+            )}
+          </Section>
+
+          <Section
+            title="Escalões comerciais EMIS GPO (Add-on)"
+            description="Pacotes contratados à parte pelos comerciantes para aceitar pagamentos online via Multicaixa Express / QR na Loja Online. Quanto maior a mensalidade, menor a taxa por venda."
+          >
+            {gpoPlans.error ? (
+              <ErrorNotice error={gpoPlans.error} />
+            ) : (
+              <DataTable
+                rows={gpoPlans.data}
+                rowKey={(p) => p.id}
+                empty={{ title: "Nenhum escalão EMIS GPO configurado." }}
+                columns={[
+                  {
+                    key: "name",
+                    header: "Escalão GPO",
+                    wrap: true,
+                    cell: (p) => (
+                      <div className="stack-sm" style={{ gap: 2 }}>
+                        <strong>{p.name}</strong>
+                        <code className="mono subtle" style={{ fontSize: 12 }}>
+                          {p.key}
+                        </code>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: "status",
+                    header: "Estado",
+                    cell: (p) => <Badge tone={statusInfo("catalog", p.status).tone}>{statusInfo("catalog", p.status).label}</Badge>,
+                  },
+                  {
+                    key: "monthly",
+                    header: "Mensalidade",
+                    numeric: true,
+                    cell: (p) => (
+                      <span className="mono">
+                        {p.monthlyPriceMinor === 0
+                          ? "0,00 Kz (Grátis)"
+                          : `${formatAoaDecimal(p.monthlyPriceFormatted, p.currency)} / ${p.billingPeriodDays ?? 30}d`}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: "commission",
+                    header: "Taxa por venda",
+                    numeric: true,
+                    cell: (p) => (
+                      <Badge tone={p.commissionPercent <= 10 ? "success" : "gold"}>
+                        {p.commissionPercent}% ({p.commissionRateBps} bps)
+                      </Badge>
+                    ),
+                  },
+                  {
+                    key: "description",
+                    header: "Descrição",
+                    wrap: true,
+                    cell: (p) => <span className="muted">{p.description ?? "—"}</span>,
+                  },
+                  {
+                    key: "actions",
+                    header: "Acções",
+                    srHeader: true,
+                    cell: (p) => (
+                      <Button size="sm" onClick={() => setEditingGpoPlan(p)}>
+                        Editar
+                      </Button>
+                    ),
+                  },
+                ]}
+              />
+            )}
+          </Section>
+        </>
+      )}
+
+      {editingGpoPlan !== null && (
+        <GpoPlanEditorModal
+          plan={editingGpoPlan}
+          onClose={() => setEditingGpoPlan(null)}
+          onSaved={async (saved) => {
+            setEditingGpoPlan(null);
+            await Promise.all([gpoPlans.reload(), paymentsOverview.reload()]);
+            toast.success(`Escalão ${saved.name} actualizado.`);
+          }}
+        />
       )}
 
       {editingPlan !== null && (
@@ -820,6 +972,108 @@ function ManageSubscriptionModal({
           </Button>
           <Button type="submit" variant="primary" loading={busy} disabled={!planKey}>
             Aplicar transição
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function GpoPlanEditorModal({
+  plan,
+  onClose,
+  onSaved,
+}: {
+  plan: GpoAddonPlan;
+  onClose: () => void;
+  onSaved: (plan: GpoAddonPlan) => Promise<void>;
+}) {
+  const [name, setName] = useState(plan.name);
+  const [description, setDescription] = useState(plan.description ?? "");
+  const [monthlyMajor, setMonthlyMajor] = useState((plan.monthlyPriceMinor / 100).toFixed(2));
+  const [commissionPercent, setCommissionPercent] = useState(String(plan.commissionPercent));
+  const [billingPeriodDays, setBillingPeriodDays] = useState(plan.billingPeriodDays != null ? String(plan.billingPeriodDays) : "");
+  const [status, setStatus] = useState<"ACTIVE" | "ARCHIVED">(plan.status);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const priceMinor = Math.round(Number(monthlyMajor.replace(",", ".")) * 100);
+      const commissionRateBps = Math.round(Number(commissionPercent.replace(",", ".")) * 100);
+      const parsedDays = billingPeriodDays.trim() !== "" ? Number.parseInt(billingPeriodDays.trim(), 10) : null;
+      if (!Number.isFinite(priceMinor) || priceMinor < 0) {
+        throw new Error("A mensalidade deve ser um valor válido (0 ou superior).");
+      }
+      if (!Number.isFinite(commissionRateBps) || commissionRateBps < 0 || commissionRateBps > 10000) {
+        throw new Error("A taxa de comissão deve estar entre 0% e 100%.");
+      }
+      const saved = await updateAdminGpoPlan(plan.id, {
+        name: name.trim(),
+        description: description.trim() || null,
+        monthlyPriceMinor: priceMinor,
+        commissionRateBps,
+        billingPeriodDays: parsedDays,
+        status,
+      });
+      await onSaved(saved);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Editar escalão GPO: ${plan.name}`}
+      description="Altera mensalidade, taxa percentual por venda paga ou estado deste escalão EMIS GPO. Subscrições já activas preservam o snapshot contratado até renovação."
+    >
+      <form onSubmit={submit}>
+        <div className="grid-2">
+          <Field label="Chave (KEY)">
+            <input id="gpo-key" className="input mono" value={plan.key} disabled />
+          </Field>
+          <Field label="Nome comercial">
+            <input id="gpo-name" className="input" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+          </Field>
+        </div>
+
+        <Field label="Descrição">
+          <input id="gpo-description" className="input" maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
+        </Field>
+
+        <div className="grid-3">
+          <Field label="Mensalidade (AOA)" hint="0.00 = gratuito">
+            <input id="gpo-price" className="input" type="number" step="0.01" min="0" required value={monthlyMajor} onChange={(e) => setMonthlyMajor(e.target.value)} />
+          </Field>
+          <Field label="Taxa por venda (%)" hint="Ex.: 20, 15, 10 ou 5">
+            <input id="gpo-commission" className="input" type="number" step="0.01" min="0" max="100" required value={commissionPercent} onChange={(e) => setCommissionPercent(e.target.value)} />
+          </Field>
+          <Field label="Período (dias)" hint="Vazio = sem expiração">
+            <input id="gpo-period" className="input" type="number" min="1" max="365" value={billingPeriodDays} onChange={(e) => setBillingPeriodDays(e.target.value)} />
+          </Field>
+        </div>
+
+        <Field label="Estado">
+          <select id="gpo-status" className="select" value={status} onChange={(e) => setStatus(e.target.value as "ACTIVE" | "ARCHIVED")}>
+            <option value="ACTIVE">Activo</option>
+            <option value="ARCHIVED">Arquivado</option>
+          </select>
+        </Field>
+
+        {error ? <ErrorNotice error={error} /> : null}
+        <div className="modal-footer">
+          <Button onClick={onClose} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={name.trim().length < 2}>
+            Guardar alterações
           </Button>
         </div>
       </form>

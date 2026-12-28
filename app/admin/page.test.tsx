@@ -16,6 +16,9 @@ const adminApi = vi.hoisted(() => ({
   listAdminOrganizations: vi.fn(),
   transitionAdminSubscription: vi.fn(),
   updateAdminOrganizationStatus: vi.fn(),
+  listAdminGpoPlans: vi.fn(),
+  updateAdminGpoPlan: vi.fn(),
+  getAdminPaymentsOverview: vi.fn(),
 }));
 vi.mock("../../lib/api/admin", () => adminApi);
 
@@ -80,6 +83,28 @@ beforeEach(() => {
   adminApi.listAdminEntitlementDefinitions.mockResolvedValue(DEFINITIONS);
   adminApi.listAdminPlans.mockResolvedValue([PLAN]);
   adminApi.listAdminOrganizations.mockResolvedValue([ORG]);
+  adminApi.listAdminGpoPlans.mockResolvedValue([
+    {
+      id: "gpo-1",
+      key: "GPO_FREE",
+      name: "GPO Grátis (20%)",
+      description: "Sem mensalidade fixa.",
+      monthlyPriceMinor: 0,
+      monthlyPriceFormatted: "0.00",
+      currency: "AOA",
+      billingPeriodDays: null,
+      commissionRateBps: 2000,
+      commissionPercent: 20,
+      status: "ACTIVE",
+      position: 1,
+    },
+  ]);
+  adminApi.getAdminPaymentsOverview.mockResolvedValue({
+    gatewayConfigured: true,
+    settledByPurpose: [],
+    activeGpoOrganizationsByTier: [],
+    commerceLedgerTotals: { totalGross: "0.00", totalPlatformFees: "0.00", totalMerchantNet: "0.00" },
+  });
 });
 
 describe("PlatformAdminPage", () => {
@@ -152,6 +177,43 @@ describe("PlatformAdminPage", () => {
             { key: "services.enabled", valueType: "BOOLEAN", value: true },
           ]),
         }),
+      ),
+    );
+  });
+
+  it("PLATFORM_ADMIN inspects and edits EMIS GPO add-on tiers in the GPO tab", async () => {
+    adminApi.updateAdminGpoPlan.mockResolvedValue({
+      id: "gpo-1",
+      key: "GPO_FREE",
+      name: "GPO Grátis (18%)",
+      description: "Sem mensalidade fixa.",
+      monthlyPriceMinor: 0,
+      monthlyPriceFormatted: "0.00",
+      currency: "AOA",
+      billingPeriodDays: null,
+      commissionRateBps: 1800,
+      commissionPercent: 18,
+      status: "ACTIVE",
+      position: 1,
+    });
+
+    render(<PlatformAdminPage />);
+    await screen.findByText("Padaria Nova");
+
+    await userEvent.click(screen.getByRole("tab", { name: /Pagamentos EMIS GPO/ }));
+    expect(await screen.findByText("GPO Grátis (20%)")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Editar" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Editar escalão GPO: GPO Grátis (20%)" });
+    const commInput = within(dialog).getByLabelText("Taxa por venda (%)");
+    await userEvent.clear(commInput);
+    await userEvent.type(commInput, "18");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Guardar alterações" }));
+
+    await waitFor(() =>
+      expect(adminApi.updateAdminGpoPlan).toHaveBeenCalledWith(
+        "gpo-1",
+        expect.objectContaining({ commissionRateBps: 1800, monthlyPriceMinor: 0, status: "ACTIVE" }),
       ),
     );
   });

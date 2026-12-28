@@ -20,9 +20,15 @@ export default function ForgotPasswordPage() {
     try {
       const redirectTo = typeof window !== "undefined" ? `${window.location.origin}/reset-password` : undefined;
       const { error: resetError } = await getSupabaseClient().auth.resetPasswordForEmail(email.trim(), { redirectTo });
-      if (resetError && /rate limit|too many/i.test(resetError.message)) {
-        setError("Demasiadas tentativas seguidas. Aguarda alguns minutos antes de tentar de novo.");
-        return;
+      if (resetError) {
+        if (/rate limit|too many/i.test(resetError.message)) {
+          setError("Demasiadas tentativas seguidas. Aguarda alguns minutos antes de tentar de novo.");
+          return;
+        }
+        if (resetError.status === 401 || resetError.status === 403 || (resetError.status && resetError.status >= 500)) {
+          setError("Serviço de autenticação temporariamente indisponível ou mal configurado. Tenta mais tarde.");
+          return;
+        }
       }
       // Always show a neutral confirmation message so account existence cannot be enumerated.
       setSent(true);

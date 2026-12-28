@@ -51,12 +51,15 @@ export default function TermsPage() {
           </section>
 
           <section className="stack-sm">
-            <h2 style={{ fontSize: 17, margin: 0 }}>4. Módulo Independente de Pagamentos (EMIS GPO)</h2>
+            <h2 style={{ fontSize: 17, margin: 0 }}>4. Módulo Opcional de Pagamentos (EMIS GPO) e GPO Próprio</h2>
             <p className="muted" style={{ margin: 0 }}>
-              A aceitação de pagamentos online via <strong>EMIS GPO (Multicaixa Express / QR Code)</strong> é contratada à parte do plano de gestão, em
-              escalões que combinam mensalidade fixa e comissão sobre vendas efectivamente pagas (<strong>Grátis 20%</strong>,{" "}
-              <strong>10.000 Kz · 15%</strong>, <strong>20.000 Kz · 10%</strong> ou <strong>50.000 Kz · 5%</strong>). Toda a confirmação financeira é
-              validada exclusivamente no servidor (S2S) e registada no Extracto de Vendas e Comissões da Organização.
+              A utilização de pagamentos online via <strong>EMIS GPO</strong> é opcional — empresas que prefiram não activar o módulo GPO podem receber
+              encomendas directas na Loja Online e acertar o pagamento directamente com o cliente. Para lojas com GPO gerido pelo Na Pista, aplicam-se
+              os escalões <strong>Grátis 20%</strong>, <strong>10.000 Kz · 15%</strong>, <strong>20.000 Kz · 10%</strong> ou{" "}
+              <strong>50.000 Kz · 5%</strong>. Alternativamente, o Comerciante pode contratar a <strong>Integração do seu Próprio GPO</strong> por uma
+              taxa única de <strong>100.000,00 Kz</strong> (<strong>0% comissão por venda</strong>), garantindo previamente possuir autorização oficial
+              da EMIS para conclusão em até <strong>15 dias</strong> — sem direito a reembolso caso o prazo expire por falha da empresa contratante, sendo
+              necessário pagar novamente o serviço.
             </p>
           </section>
 

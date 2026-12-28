@@ -8,7 +8,8 @@ import { PageHeader, Section } from "../../../../components/patterns/Page";
 import { Button, ButtonLink } from "../../../../components/ui/Button";
 import { Badge, DataTable, DetailList, Stat, type Column } from "../../../../components/ui/Data";
 import { Alert, EmptyState, ErrorNotice, PermissionDenied, Skeleton } from "../../../../components/ui/Feedback";
-import { ConfirmDialog } from "../../../../components/ui/Overlay";
+import { Field } from "../../../../components/ui/Form";
+import { ConfirmDialog, Modal } from "../../../../components/ui/Overlay";
 import { useToast } from "../../../../components/ui/Toast";
 import {
   cancelOrganizationGpo,
@@ -60,6 +61,7 @@ export default function OrganizationPaymentsPage() {
   const [subscribingKey, setSubscribingKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [canceling, setCanceling] = useState(false);
+  const [ownGpoModalPlan, setOwnGpoModalPlan] = useState<GpoAddonPlan | null>(null);
   const [activeModal, setActiveModal] = useState<{
     title: string;
     subtitle: string;
@@ -114,8 +116,11 @@ export default function OrganizationPaymentsPage() {
 
   const data = overview.data;
   const sub = data?.subscription ?? null;
+  const ownGpo = data?.ownGpoIntegration ?? null;
   const gpoDeadline = evaluateGpoDeadline(sub);
   const summary = data?.ledgerSummary;
+  const sharedPlans = (data?.plans ?? []).filter((p) => p.billingModel !== "ONE_TIME_INTEGRATION");
+  const ownGpoPlan = (data?.plans ?? []).find((p) => p.billingModel === "ONE_TIME_INTEGRATION") ?? null;
 
   const ledgerColumns: Column<MerchantLedgerEntry>[] = [
     {
@@ -205,7 +210,7 @@ export default function OrganizationPaymentsPage() {
     <div>
       <PageHeader
         title="Pagamentos online (EMIS GPO)"
-        description="Recurso contratado à parte do plano de gestão para aceitar pagamentos via Multicaixa Express e QR Code na sua Loja Online. Quanto maior o pacote mensal GPO, menor a taxa descontada em cada venda."
+        description="Recurso opcional e independente do plano de gestão. Pode aceitar pagamentos online via Multicaixa Express / QR (com o GPO do Na Pista ou integrando o seu próprio GPO), ou operar sem GPO recebendo encomendas directas para acerto posterior com o cliente."
         breadcrumbs={breadcrumbs}
         actions={
           <ButtonLink href={`/o/${org}/settings/plan`} variant="secondary">
@@ -213,6 +218,12 @@ export default function OrganizationPaymentsPage() {
           </ButtonLink>
         }
       />
+
+      {!sub?.isCurrentlyActive && !ownGpo && data && (
+        <Alert tone="info" title="O módulo EMIS GPO é opcional">
+          Sem um pacote GPO activo, a sua Loja Online continua a funcionar normalmente: os clientes enviam as encomendas e a sua empresa combina o pagamento directamente com o cliente.
+        </Alert>
+      )}
 
       {overview.error ? <ErrorNotice error={overview.error} onRetry={() => void overview.reload()} /> : null}
       {actionError ? <ErrorNotice error={actionError} /> : null}
@@ -311,18 +322,18 @@ export default function OrganizationPaymentsPage() {
         </Section>
       )}
 
-      {/* 4 Escalões Comerciais GPO */}
+      {/* 4 Escalões Comerciais GPO Partilhado */}
       <Section
-        title="Escalões EMIS GPO disponíveis"
-        description="Independentes do seu plano de gestão (Trial, Pró ou Enterprise). Escolha o equilíbrio ideal entre mensalidade fixa e comissão por transacção."
+        title="Escalões EMIS GPO geridos pelo Na Pista"
+        description="Comece em minutos sem contrato próprio com a EMIS. Independentes do seu plano de gestão (Trial, Pró ou Enterprise)."
       >
         {overview.loading && !data ? (
           <Skeleton height={190} />
-        ) : !data || data.plans.length === 0 ? (
+        ) : sharedPlans.length === 0 ? (
           <EmptyState title="Sem escalões GPO configurados" />
         ) : (
           <div className="grid-4">
-            {data.plans.map((plan) => {
+            {sharedPlans.map((plan) => {
               const isCurrent = Boolean(sub?.isCurrentlyActive && sub.gpoPlanKey === plan.key);
               const isFree = plan.monthlyPriceMinor === 0;
               return (
@@ -380,6 +391,85 @@ export default function OrganizationPaymentsPage() {
           </div>
         )}
       </Section>
+
+      {/* Pacote de Integração de Terminal GPO Próprio (100.000,00 Kz · 0% Comissão · SLA 15 dias) */}
+      {ownGpoPlan && (
+        <Section
+          title="Integrar o Seu Próprio EMIS GPO (0% comissão por venda)"
+          description="Para empresas que já possuem autorização directa da EMIS e pretendem receber os pagamentos directamente na sua própria conta bancária."
+        >
+          <div className="card stack" style={{ borderColor: "var(--gold, #b8860b)" }}>
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
+              <div className="stack-sm" style={{ gap: 4, maxWidth: 680 }}>
+                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: 17 }}>{ownGpoPlan.name}</strong>
+                  <Badge tone="gold">Taxa única · {formatAoaDecimal(ownGpoPlan.monthlyPriceFormatted, ownGpoPlan.currency)}</Badge>
+                  <Badge tone="success">0% comissão por venda</Badge>
+                  <Badge tone="neutral">Prazo máx.: 15 dias</Badge>
+                </div>
+                <p className="muted" style={{ margin: "4px 0 0", fontSize: 13.5 }}>
+                  A equipa técnica da Última Linha integra o seu próprio terminal EMIS GPO na sua Loja Online em até <strong>15 dias</strong> após
+                  confirmação do pagamento. <strong>Pré-requisito obrigatório:</strong> a sua empresa deve já possuir autorização oficial da EMIS
+                  antes de efectuar o pagamento. Caso o prazo de 15 dias seja excedido por falta de autorização ou falha da empresa contratante,{" "}
+                  <strong>não haverá reembolso</strong> e será necessário pagar novamente o serviço.
+                </p>
+              </div>
+              {canManage &&
+                (!ownGpo ||
+                  ownGpo.status === "EXPIRED_NO_REFUND" ||
+                  ownGpo.status === "AWAITING_PAYMENT" ||
+                  ownGpo.isSlaOverdue) && (
+                  <Button
+                    variant="primary"
+                    onClick={() => setOwnGpoModalPlan(ownGpoPlan)}
+                    disabled={subscribingKey !== null}
+                  >
+                    {ownGpo?.status === "EXPIRED_NO_REFUND" || ownGpo?.isSlaOverdue
+                      ? `Contratar novamente (${formatAoaDecimal(ownGpoPlan.monthlyPriceFormatted, ownGpoPlan.currency)})`
+                      : `Contratar integração (${formatAoaDecimal(ownGpoPlan.monthlyPriceFormatted, ownGpoPlan.currency)})`}
+                  </Button>
+                )}
+            </div>
+
+            {ownGpo && (
+              <div style={{ marginTop: 4 }}>
+                {ownGpo.status === "ACTIVE" && (
+                  <Alert tone="success" title="Terminal EMIS GPO Próprio activo!">
+                    A sua Loja Online está a processar pagamentos directamente através do seu próprio terminal EMIS GPO, com{" "}
+                    <strong>0% de comissão</strong> por venda. Activo desde {formatPtDate(ownGpo.activatedAt)}.
+                  </Alert>
+                )}
+                {ownGpo.status === "IN_PROGRESS" && !ownGpo.isSlaOverdue && (
+                  <Alert tone="info" title={`Integração em execução pela equipa Última Linha · Faltam ${ownGpo.slaDaysRemaining ?? 0} dia(s)`}>
+                    Pagamento de <strong>{formatAoaDecimal(ownGpo.feeAmount, ownGpo.currency)}</strong> confirmado em{" "}
+                    <strong>{formatPtDate(ownGpo.paidAt)}</strong>. Data limite do SLA de 15 dias:{" "}
+                    <strong>{formatPtDate(ownGpo.slaDeadlineAt)}</strong>. Garanta o envio atempado das credenciais EMIS solicitadas pela nossa equipa.
+                  </Alert>
+                )}
+                {ownGpo.status === "IN_PROGRESS" && ownGpo.isSlaOverdue && (
+                  <Alert tone="danger" title="Prazo máximo de 15 dias excedido">
+                    O prazo limite de <strong>{formatPtDate(ownGpo.slaDeadlineAt)}</strong> foi ultrapassado. Contacte o suporte ou inicie um novo
+                    pedido de integração caso o atraso decorra de documentação/autorização EMIS pendente.
+                  </Alert>
+                )}
+                {ownGpo.status === "AWAITING_PAYMENT" && (
+                  <Alert tone="warning" title="A aguardar confirmação de pagamento (100.000,00 Kz)">
+                    O pedido de integração GPO próprio foi registado, mas o prazo de 15 dias só inicia após confirmação oficial do pagamento pelo
+                    servidor.
+                  </Alert>
+                )}
+                {ownGpo.status === "EXPIRED_NO_REFUND" && (
+                  <Alert tone="danger" title="Pedido anterior encerrado por incumprimento do prazo (sem reembolso)">
+                    Encerrado em {formatPtDate(ownGpo.expiredAt)}.{" "}
+                    {ownGpo.failureReason ? `Motivo registado: ${ownGpo.failureReason}. ` : ""}
+                    De acordo com os termos aceites, não há reembolso — para avançar após obter a autorização da EMIS, contrate novamente o serviço.
+                  </Alert>
+                )}
+              </div>
+            )}
+          </div>
+        </Section>
+      )}
 
       {/* Extracto de Vendas & Comissões (Domínio B) */}
       <Section
@@ -443,10 +533,174 @@ export default function OrganizationPaymentsPage() {
         session={activeModal?.session ?? null}
         onClose={() => setActiveModal(null)}
         onPaid={async () => {
-          toast.success("Pagamento EMIS GPO confirmado! O novo escalão já está activo.");
+          toast.success("Pagamento EMIS GPO confirmado! Actualizámos o estado do seu serviço.");
           await reloadAll();
         }}
       />
+
+      {ownGpoModalPlan && (
+        <OwnGpoContractModal
+          organizationId={org}
+          plan={ownGpoModalPlan}
+          onClose={() => setOwnGpoModalPlan(null)}
+          onStarted={async (res) => {
+            setOwnGpoModalPlan(null);
+            if (res.paymentIntent && res.session) {
+              setActiveModal({
+                title: `Pagar ${ownGpoModalPlan.name}`,
+                subtitle: `Taxa única de ${formatAoaDecimal(ownGpoModalPlan.monthlyPriceFormatted, ownGpoModalPlan.currency)} · SLA máximo de 15 dias após confirmação.`,
+                intent: res.paymentIntent,
+                session: res.session,
+              });
+            }
+            await reloadAll();
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function OwnGpoContractModal({
+  organizationId,
+  plan,
+  onClose,
+  onStarted,
+}: {
+  organizationId: string;
+  plan: GpoAddonPlan;
+  onClose: () => void;
+  onStarted: (res: Awaited<ReturnType<typeof subscribeOrganizationGpo>>) => Promise<void>;
+}) {
+  const [confirmEmis, setConfirmEmis] = useState(false);
+  const [acceptSla, setAcceptSla] = useState(false);
+  const [emisRef, setEmisRef] = useState("");
+  const [contactName, setContactName] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await subscribeOrganizationGpo(organizationId, plan.key, {
+        confirmEmisAuthorization: confirmEmis,
+        acceptNonRefundableSlaTerms: acceptSla,
+        ...(emisRef.trim() ? { emisEntityReference: emisRef.trim() } : {}),
+        ...(contactName.trim() ? { technicalContactName: contactName.trim() } : {}),
+        ...(contactPhone.trim() ? { technicalContactPhone: contactPhone.trim() } : {}),
+        ...(contactEmail.trim() ? { technicalContactEmail: contactEmail.trim() } : {}),
+      });
+      await onStarted(res);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      size="lg"
+      onClose={onClose}
+      title={`Contratar ${plan.name} · ${formatAoaDecimal(plan.monthlyPriceFormatted, plan.currency)}`}
+      description="Antes de prosseguir para o pagamento da taxa única de integração (0% comissão por venda), confirme os pré-requisitos obrigatórios da EMIS e os termos do prazo de 15 dias."
+    >
+      <form onSubmit={submit} className="stack">
+        <Alert tone="warning" title="Atenção — Condições obrigatórias deste serviço">
+          <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+            <li>
+              A sua empresa deve <strong>já possuir autorização oficial da EMIS</strong> para operar com terminal GPO próprio.
+            </li>
+            <li>
+              A equipa da Última Linha executa a integração técnica num prazo máximo de <strong>15 dias</strong> após a confirmação do pagamento.
+            </li>
+            <li>
+              Se o prazo de 15 dias for excedido por falta de autorização da EMIS, credenciais ou outra falha da empresa contratante,{" "}
+              <strong>não haverá reembolso</strong> e terá de pagar novamente o serviço (100.000,00 Kz).
+            </li>
+          </ul>
+        </Alert>
+
+        <div className="grid-2">
+          <Field label="Referência / Entidade EMIS (opcional)" hint="Se já tiver número de processo ou entidade EMIS">
+            <input
+              id="own-gpo-ref"
+              className="input"
+              maxLength={120}
+              value={emisRef}
+              onChange={(e) => setEmisRef(e.target.value)}
+              placeholder="Ex.: EMIS-2026-XXXX"
+            />
+          </Field>
+          <Field label="Nome do responsável técnico/comercial">
+            <input
+              id="own-gpo-name"
+              className="input"
+              maxLength={120}
+              value={contactName}
+              onChange={(e) => setContactName(e.target.value)}
+              placeholder="Ex.: João Silva"
+            />
+          </Field>
+        </div>
+
+        <div className="grid-2">
+          <Field label="Telefone de contacto">
+            <input
+              id="own-gpo-phone"
+              className="input"
+              maxLength={40}
+              value={contactPhone}
+              onChange={(e) => setContactPhone(e.target.value)}
+              placeholder="+244 923 000 000"
+            />
+          </Field>
+          <Field label="Email de contacto técnico">
+            <input
+              id="own-gpo-email"
+              type="email"
+              className="input"
+              maxLength={254}
+              value={contactEmail}
+              onChange={(e) => setContactEmail(e.target.value)}
+              placeholder="tecnico@empresa.ao"
+            />
+          </Field>
+        </div>
+
+        <div className="stack-sm" style={{ padding: 12, border: "1px solid var(--np-border)", borderRadius: 8 }}>
+          <label className="checkbox-row">
+            <input type="checkbox" checked={confirmEmis} onChange={(e) => setConfirmEmis(e.target.checked)} />
+            <span>
+              <strong>Garanto previamente</strong> que a minha empresa já possui autorização formal da EMIS para integração de Gateway de Pagamentos
+              Online (GPO).
+            </span>
+          </label>
+          <label className="checkbox-row">
+            <input type="checkbox" checked={acceptSla} onChange={(e) => setAcceptSla(e.target.checked)} />
+            <span>
+              <strong>Aceito expressamente</strong> o prazo máximo de 15 dias e que, em caso de incumprimento ou atraso imputável à empresa
+              contratante, <strong>não haverá lugar a reembolso</strong>, sendo necessário pagar novamente pelo serviço.
+            </span>
+          </label>
+        </div>
+
+        {error ? <ErrorNotice error={error} /> : null}
+
+        <div className="modal-footer">
+          <Button onClick={onClose} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!confirmEmis || !acceptSla}>
+            Pagar {formatAoaDecimal(plan.monthlyPriceFormatted, plan.currency)} via EMIS GPO
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }

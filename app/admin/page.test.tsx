@@ -19,6 +19,9 @@ const adminApi = vi.hoisted(() => ({
   listAdminGpoPlans: vi.fn(),
   updateAdminGpoPlan: vi.fn(),
   getAdminPaymentsOverview: vi.fn(),
+  listAdminOwnGpoIntegrations: vi.fn(),
+  activateAdminOwnGpoIntegration: vi.fn(),
+  expireAdminOwnGpoIntegration: vi.fn(),
 }));
 vi.mock("../../lib/api/admin", () => adminApi);
 
@@ -93,12 +96,14 @@ beforeEach(() => {
       monthlyPriceFormatted: "0.00",
       currency: "AOA",
       billingPeriodDays: null,
+      billingModel: "MONTHLY",
       commissionRateBps: 2000,
       commissionPercent: 20,
       status: "ACTIVE",
       position: 1,
     },
   ]);
+  adminApi.listAdminOwnGpoIntegrations.mockResolvedValue([]);
   adminApi.getAdminPaymentsOverview.mockResolvedValue({
     gatewayConfigured: true,
     settledByPurpose: [],

@@ -1,5 +1,5 @@
 import { callNaPista } from "./naPistaClient";
-import type { GpoAddonPlan } from "./payments";
+import type { GpoAddonPlan, OwnGpoIntegration } from "./payments";
 import type { Organization } from "./platform";
 import type { Plan, PlanEntitlement, Subscription, SubscriptionStatus } from "./subscriptions";
 import type { OrganizationModules } from "./types";
@@ -128,4 +128,25 @@ export function updateAdminGpoPlan(
 
 export function getAdminPaymentsOverview() {
   return callNaPista<AdminPaymentsOverview>("GET", "/admin/payments/overview");
+}
+
+export function listAdminOwnGpoIntegrations() {
+  return callNaPista<OwnGpoIntegration[]>("GET", "/admin/own-gpo-integrations");
+}
+
+export function activateAdminOwnGpoIntegration(
+  integrationId: string,
+  input: {
+    frameToken: string;
+    callbackSecret: string;
+    purchaseTokenUrl?: string;
+    webframeUrl?: string;
+    callbackUrl?: string;
+  },
+) {
+  return callNaPista<OwnGpoIntegration>("POST", `/admin/own-gpo-integrations/${integrationId}/activate`, input);
+}
+
+export function expireAdminOwnGpoIntegration(integrationId: string, reason: string) {
+  return callNaPista<OwnGpoIntegration>("POST", `/admin/own-gpo-integrations/${integrationId}/expire`, { reason });
 }

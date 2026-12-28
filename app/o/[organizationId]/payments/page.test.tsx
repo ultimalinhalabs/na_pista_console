@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import OrganizationPaymentsPage from "./page";
@@ -30,6 +30,7 @@ const sampleOverview: OrganizationGpoOverview = {
   gatewayConfigured: true,
   provider: "EMIS_GPO",
   subscription: null,
+  ownGpoIntegration: null,
   plans: [
     {
       id: "gp-1",
@@ -40,6 +41,7 @@ const sampleOverview: OrganizationGpoOverview = {
       monthlyPriceFormatted: "0.00",
       currency: "AOA",
       billingPeriodDays: null,
+      billingModel: "MONTHLY",
       commissionRateBps: 2000,
       commissionPercent: 20,
       status: "ACTIVE",
@@ -54,6 +56,7 @@ const sampleOverview: OrganizationGpoOverview = {
       monthlyPriceFormatted: "10000.00",
       currency: "AOA",
       billingPeriodDays: 30,
+      billingModel: "MONTHLY",
       commissionRateBps: 1500,
       commissionPercent: 15,
       status: "ACTIVE",
@@ -68,6 +71,7 @@ const sampleOverview: OrganizationGpoOverview = {
       monthlyPriceFormatted: "20000.00",
       currency: "AOA",
       billingPeriodDays: 30,
+      billingModel: "MONTHLY",
       commissionRateBps: 1000,
       commissionPercent: 10,
       status: "ACTIVE",
@@ -82,10 +86,26 @@ const sampleOverview: OrganizationGpoOverview = {
       monthlyPriceFormatted: "50000.00",
       currency: "AOA",
       billingPeriodDays: 30,
+      billingModel: "MONTHLY",
       commissionRateBps: 500,
       commissionPercent: 5,
       status: "ACTIVE",
       position: 4,
+    },
+    {
+      id: "gp-5",
+      key: "GPO_OWN_INTEGRATION",
+      name: "Integração GPO Próprio",
+      description: "Integre o seu próprio terminal EMIS GPO (0% comissão por venda, SLA 15 dias).",
+      monthlyPriceMinor: 10000000,
+      monthlyPriceFormatted: "100000.00",
+      currency: "AOA",
+      billingPeriodDays: null,
+      billingModel: "ONE_TIME_INTEGRATION",
+      commissionRateBps: 0,
+      commissionPercent: 0,
+      status: "ACTIVE",
+      position: 5,
     },
   ],
   ledgerSummary: {
@@ -203,6 +223,70 @@ describe("OrganizationPaymentsPage (EMIS GPO)", () => {
     await userEvent.click(buttons[1]!); // GPO_20K is the 2nd paid button (after 10K)
     await waitFor(() => expect(paymentsApi.subscribeOrganizationGpo).toHaveBeenCalledWith("org-a", "GPO_20K"));
     expect(await screen.findByTitle("Pagamento EMIS GPO NPG1234567890AB")).toBeInTheDocument();
+  });
+
+  it("requires both EMIS authorization and non-refundable 15-day SLA confirmations before paying 100.000 Kz for Own GPO integration", async () => {
+    paymentsApi.subscribeOrganizationGpo.mockResolvedValue({
+      mode: "PAYMENT_REQUIRED",
+      subscription: null,
+      ownGpoIntegration: null,
+      paymentIntent: {
+        id: "int-own-100k",
+        organizationId: "org-a",
+        domain: "PLATFORM_BILLING",
+        purpose: "GPO_ADDON",
+        targetId: "gp-5",
+        provider: "EMIS_GPO",
+        saleReference: "NPGOWN100KREF01",
+        currency: "AOA",
+        amount: "100000.00",
+        commissionRateBps: 0,
+        platformFeeAmount: "0.00",
+        merchantNetAmount: "0.00",
+        status: "AWAITING_PAYMENT",
+        externalTransactionId: null,
+        metadata: {},
+        paidAt: null,
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        createdAt: new Date().toISOString(),
+      },
+      session: {
+        provider: "EMIS_GPO",
+        purchaseTokenId: "tok-own-100k",
+        iframeUrl: "https://pagamentonline.emis.co.ao/online-payment-gateway/portal/frame?token=tok-own-100k",
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        timeToLiveSeconds: 300,
+        allowedPostMessageOrigins: ["https://pagamentonline.emis.co.ao"],
+        minFrameWidth: 562,
+        minFrameHeight: 816,
+      },
+    });
+
+    render(<OrganizationPaymentsPage />);
+    const openBtn = await screen.findByRole("button", { name: /Contratar integração/i });
+    await userEvent.click(openBtn);
+
+    const dialog = screen.getByRole("dialog", { name: /Contratar Integração GPO Próprio/i });
+    const payBtn = within(dialog).getByRole("button", { name: /Pagar 100000\.00 Kz via EMIS GPO/i });
+    expect(payBtn).toBeDisabled();
+
+    const checkboxes = within(dialog).getAllByRole("checkbox");
+    await userEvent.click(checkboxes[0]!);
+    expect(payBtn).toBeDisabled();
+    await userEvent.click(checkboxes[1]!);
+    expect(payBtn).toBeEnabled();
+
+    await userEvent.click(payBtn);
+    await waitFor(() =>
+      expect(paymentsApi.subscribeOrganizationGpo).toHaveBeenCalledWith(
+        "org-a",
+        "GPO_OWN_INTEGRATION",
+        expect.objectContaining({
+          confirmEmisAuthorization: true,
+          acceptNonRefundableSlaTerms: true,
+        }),
+      ),
+    );
   });
 
   it("denies STAFF access to payments page", () => {

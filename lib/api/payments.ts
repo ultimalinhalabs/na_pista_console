@@ -9,10 +9,57 @@ export interface GpoAddonPlan {
   monthlyPriceFormatted: string;
   currency: string;
   billingPeriodDays: number | null;
+  billingModel: "MONTHLY" | "ONE_TIME_INTEGRATION";
   commissionRateBps: number;
   commissionPercent: number;
   status: "ACTIVE" | "ARCHIVED";
   position: number;
+}
+
+export type OwnGpoIntegrationStatus =
+  | "AWAITING_PAYMENT"
+  | "IN_PROGRESS"
+  | "ACTIVE"
+  | "EXPIRED_NO_REFUND"
+  | "SUSPENDED";
+
+export interface OwnGpoIntegration {
+  id: string;
+  organizationId: string;
+  organizationName?: string;
+  organizationSlug?: string;
+  paymentIntentId: string | null;
+  status: OwnGpoIntegrationStatus;
+  feeAmount: string;
+  currency: string;
+  hasEmisAuthorizationConfirmed: boolean;
+  nonRefundableTermsAccepted: boolean;
+  termsAcceptedAt: string | null;
+  termsVersion: string;
+  emisEntityReference: string | null;
+  technicalContactName: string | null;
+  technicalContactPhone: string | null;
+  technicalContactEmail: string | null;
+  paidAt: string | null;
+  slaDeadlineAt: string | null;
+  slaDaysRemaining: number | null;
+  isSlaOverdue: boolean;
+  activatedAt: string | null;
+  expiredAt: string | null;
+  failureReason: string | null;
+  credentialsConfigured: boolean;
+  callbackEndpointPath: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SubscribeOwnGpoOptions {
+  confirmEmisAuthorization?: boolean;
+  acceptNonRefundableSlaTerms?: boolean;
+  emisEntityReference?: string | null;
+  technicalContactName?: string | null;
+  technicalContactPhone?: string | null;
+  technicalContactEmail?: string | null;
 }
 
 export interface OrganizationGpoSubscription {
@@ -71,6 +118,7 @@ export interface OrganizationGpoOverview {
   gatewayConfigured: boolean;
   provider: "EMIS_GPO";
   subscription: OrganizationGpoSubscription | null;
+  ownGpoIntegration: OwnGpoIntegration | null;
   plans: GpoAddonPlan[];
   ledgerSummary: {
     currency: string;
@@ -85,7 +133,8 @@ export interface OrganizationGpoOverview {
 
 export interface SubscribeGpoResult {
   mode: "ACTIVATED_IMMEDIATELY" | "PAYMENT_REQUIRED";
-  subscription: OrganizationGpoSubscription;
+  subscription: OrganizationGpoSubscription | null;
+  ownGpoIntegration?: OwnGpoIntegration | null;
   paymentIntent: PaymentIntent | null;
   session: PaymentSession | null;
 }
@@ -120,8 +169,15 @@ export function getOrganizationGpoOverview(organizationId: string) {
   return callNaPista<OrganizationGpoOverview>("GET", `/organizations/${organizationId}/payments/gpo`);
 }
 
-export function subscribeOrganizationGpo(organizationId: string, planKey: string) {
-  return callNaPista<SubscribeGpoResult>("POST", `/organizations/${organizationId}/payments/gpo/subscribe`, { planKey });
+export function subscribeOrganizationGpo(
+  organizationId: string,
+  planKey: string,
+  options: SubscribeOwnGpoOptions = {},
+) {
+  return callNaPista<SubscribeGpoResult>("POST", `/organizations/${organizationId}/payments/gpo/subscribe`, {
+    planKey,
+    ...options,
+  });
 }
 
 export function cancelOrganizationGpo(organizationId: string) {

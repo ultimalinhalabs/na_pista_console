@@ -5,11 +5,14 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "../../lib/session/SessionContext";
 import {
+  activateAdminOwnGpoIntegration,
   createAdminPlan,
+  expireAdminOwnGpoIntegration,
   getAdminPaymentsOverview,
   listAdminEntitlementDefinitions,
   listAdminGpoPlans,
   listAdminOrganizations,
+  listAdminOwnGpoIntegrations,
   listAdminPlans,
   transitionAdminSubscription,
   updateAdminGpoPlan,
@@ -18,7 +21,7 @@ import {
   type AdminEntitlementDefinition,
   type AdminOrganizationSummary,
 } from "../../lib/api/admin";
-import { formatAoaDecimal, type GpoAddonPlan } from "../../lib/api/payments";
+import { formatAoaDecimal, type GpoAddonPlan, type OwnGpoIntegration } from "../../lib/api/payments";
 import type { Plan, PlanEntitlement, SubscriptionStatus } from "../../lib/api/subscriptions";
 import { entitlementLabel, entitlementShortLabel, formatPlanPrice, splitEntitlements } from "../../lib/entitlementLabels";
 import { useAsync } from "../../lib/useAsync";
@@ -63,6 +66,8 @@ function PlatformAdminContent() {
 
   const [editingPlan, setEditingPlan] = useState<Plan | "new" | null>(null);
   const [editingGpoPlan, setEditingGpoPlan] = useState<GpoAddonPlan | null>(null);
+  const [activatingOwnGpo, setActivatingOwnGpo] = useState<OwnGpoIntegration | null>(null);
+  const [expiringOwnGpo, setExpiringOwnGpo] = useState<OwnGpoIntegration | null>(null);
   const [managingOrg, setManagingOrg] = useState<AdminOrganizationSummary | null>(null);
   const [statusTarget, setStatusTarget] = useState<{ org: AdminOrganizationSummary; nextStatus: "ACTIVE" | "SUSPENDED" } | null>(null);
   const [statusReason, setStatusReason] = useState("");
@@ -77,6 +82,7 @@ function PlatformAdminContent() {
   const plans = useAsync(() => listAdminPlans(), [], { enabled: isAdmin });
   const organizations = useAsync(() => listAdminOrganizations(), [], { enabled: isAdmin });
   const gpoPlans = useAsync(() => listAdminGpoPlans(), [], { enabled: isAdmin });
+  const ownGpoIntegrations = useAsync(() => listAdminOwnGpoIntegrations(), [], { enabled: isAdmin });
   const paymentsOverview = useAsync(() => getAdminPaymentsOverview(), [], { enabled: isAdmin });
 
   const filteredOrganizations = useMemo(() => {
@@ -509,13 +515,15 @@ function PlatformAdminContent() {
                   },
                   {
                     key: "monthly",
-                    header: "Mensalidade",
+                    header: "Valor / Modelo",
                     numeric: true,
                     cell: (p) => (
                       <span className="mono">
-                        {p.monthlyPriceMinor === 0
-                          ? "0,00 Kz (Grátis)"
-                          : `${formatAoaDecimal(p.monthlyPriceFormatted, p.currency)} / ${p.billingPeriodDays ?? 30}d`}
+                        {p.billingModel === "ONE_TIME_INTEGRATION"
+                          ? `${formatAoaDecimal(p.monthlyPriceFormatted, p.currency)} (Taxa única · 15d)`
+                          : p.monthlyPriceMinor === 0
+                            ? "0,00 Kz (Grátis)"
+                            : `${formatAoaDecimal(p.monthlyPriceFormatted, p.currency)} / ${p.billingPeriodDays ?? 30}d`}
                       </span>
                     ),
                   },
@@ -549,7 +557,117 @@ function PlatformAdminContent() {
               />
             )}
           </Section>
+
+          <Section
+            title="Pedidos de Integração GPO Próprio (100.000 Kz · Prazo 15 dias)"
+            description="Empresas que contrataram a integração do seu próprio terminal EMIS GPO (0% comissão por venda). Configure as credenciais encriptadas dentro do prazo de 15 dias ou encerre sem reembolso em caso de incumprimento da empresa contratante."
+          >
+            {ownGpoIntegrations.error ? (
+              <ErrorNotice error={ownGpoIntegrations.error} onRetry={() => void ownGpoIntegrations.reload()} />
+            ) : (
+              <DataTable
+                rows={ownGpoIntegrations.data}
+                rowKey={(r) => r.id}
+                empty={{ title: "Nenhum pedido de integração GPO próprio registado ainda." }}
+                columns={[
+                  {
+                    key: "org",
+                    header: "Organização",
+                    wrap: true,
+                    cell: (r) => (
+                      <div className="stack-sm" style={{ gap: 2 }}>
+                        <strong>{r.organizationName ?? r.organizationId.slice(0, 8)}</strong>
+                        {r.emisEntityReference && <span className="subtle mono" style={{ fontSize: 12 }}>Ref. EMIS: {r.emisEntityReference}</span>}
+                        {r.technicalContactPhone && <span className="subtle" style={{ fontSize: 12 }}>{r.technicalContactName ? `${r.technicalContactName} · ` : ""}{r.technicalContactPhone}</span>}
+                      </div>
+                    ),
+                  },
+                  {
+                    key: "status",
+                    header: "Estado",
+                    cell: (r) => {
+                      const map: Record<OwnGpoIntegration["status"], { label: string; tone: "success" | "warning" | "danger" | "neutral" | "gold" }> = {
+                        AWAITING_PAYMENT: { label: "Aguarda pagamento", tone: "warning" },
+                        IN_PROGRESS: { label: r.isSlaOverdue ? "Em curso (SLA vencido)" : "Em integração", tone: r.isSlaOverdue ? "danger" : "gold" },
+                        ACTIVE: { label: "GPO Próprio Activo", tone: "success" },
+                        EXPIRED_NO_REFUND: { label: "Expirado s/ reembolso", tone: "danger" },
+                        SUSPENDED: { label: "Suspenso", tone: "neutral" },
+                      };
+                      const info = map[r.status];
+                      return <Badge tone={info.tone}>{info.label}</Badge>;
+                    },
+                  },
+                  {
+                    key: "sla",
+                    header: "Prazo (15 dias)",
+                    cell: (r) => (
+                      <div className="stack-sm" style={{ gap: 2 }}>
+                        <span className="mono">{r.slaDeadlineAt ? formatDate(r.slaDeadlineAt) : "—"}</span>
+                        {r.slaDaysRemaining !== null && r.status === "IN_PROGRESS" && (
+                          <span className="subtle" style={{ fontSize: 12 }}>
+                            {r.slaDaysRemaining < 0 ? `Vencido há ${Math.abs(r.slaDaysRemaining)}d` : `Faltam ${r.slaDaysRemaining}d`}
+                          </span>
+                        )}
+                      </div>
+                    ),
+                  },
+                  {
+                    key: "creds",
+                    header: "Credenciais",
+                    cell: (r) => (
+                      <Badge tone={r.credentialsConfigured ? "success" : "neutral"}>
+                        {r.credentialsConfigured ? "Encriptadas" : "Pendentes"}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    key: "actions",
+                    header: "Acções",
+                    srHeader: true,
+                    cell: (r) => (
+                      <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                        {(r.status === "IN_PROGRESS" || r.status === "SUSPENDED" || r.status === "ACTIVE") && (
+                          <Button size="sm" variant="primary" onClick={() => setActivatingOwnGpo(r)}>
+                            {r.status === "ACTIVE" ? "Actualizar credenciais" : "Configurar & Activar"}
+                          </Button>
+                        )}
+                        {(r.status === "IN_PROGRESS" || r.status === "AWAITING_PAYMENT") && (
+                          <Button size="sm" variant="danger" onClick={() => setExpiringOwnGpo(r)}>
+                            Encerrar s/ reembolso
+                          </Button>
+                        )}
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+            )}
+          </Section>
         </>
+      )}
+
+      {activatingOwnGpo !== null && (
+        <ActivateOwnGpoModal
+          integration={activatingOwnGpo}
+          onClose={() => setActivatingOwnGpo(null)}
+          onSaved={async () => {
+            setActivatingOwnGpo(null);
+            await Promise.all([ownGpoIntegrations.reload(), paymentsOverview.reload()]);
+            toast.success("Terminal EMIS GPO Próprio configurado e activado (0% comissão)!");
+          }}
+        />
+      )}
+
+      {expiringOwnGpo !== null && (
+        <ExpireOwnGpoModal
+          integration={expiringOwnGpo}
+          onClose={() => setExpiringOwnGpo(null)}
+          onSaved={async () => {
+            setExpiringOwnGpo(null);
+            await ownGpoIntegrations.reload();
+            toast.success("Pedido encerrado sem reembolso conforme termos de SLA de 15 dias.");
+          }}
+        />
       )}
 
       {editingGpoPlan !== null && (
@@ -1074,6 +1192,148 @@ function GpoPlanEditorModal({
           </Button>
           <Button type="submit" variant="primary" loading={busy} disabled={name.trim().length < 2}>
             Guardar alterações
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ActivateOwnGpoModal({
+  integration,
+  onClose,
+  onSaved,
+}: {
+  integration: OwnGpoIntegration;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [frameToken, setFrameToken] = useState("");
+  const [callbackSecret, setCallbackSecret] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await activateAdminOwnGpoIntegration(integration.id, {
+        frameToken: frameToken.trim(),
+        callbackSecret: callbackSecret.trim(),
+      });
+      await onSaved();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Activar GPO Próprio: ${integration.organizationName ?? integration.organizationId}`}
+      description="As credenciais EMIS são encriptadas em repouso (AES-256-GCM vinculadas a esta organização) e nunca voltam a ser exibidas em texto simples."
+    >
+      <form onSubmit={submit} className="stack">
+        <Alert tone="info" title="URL de Callback EMIS dedicado desta organização">
+          Configure no portal EMIS desta empresa o endpoint S2S:{" "}
+          <code className="mono">{integration.callbackEndpointPath}?k=&lt;CALLBACK_SECRET&gt;</code>
+        </Alert>
+        <Field label="EMIS Frame Token *" hint="Emitido pela EMIS em nome desta empresa">
+          <input
+            id="own-gpo-frame-token"
+            type="password"
+            className="input mono"
+            required
+            minLength={8}
+            value={frameToken}
+            onChange={(e) => setFrameToken(e.target.value)}
+            placeholder="Frame token EMIS"
+          />
+        </Field>
+        <Field label="Segredo de Callback S2S *" hint="Mínimo 16 caracteres (mesmo segredo usado em ?k=...)">
+          <input
+            id="own-gpo-callback-secret"
+            type="password"
+            className="input mono"
+            required
+            minLength={16}
+            value={callbackSecret}
+            onChange={(e) => setCallbackSecret(e.target.value)}
+            placeholder="Segredo forte de callback (mín. 16 chars)"
+          />
+        </Field>
+        {error ? <ErrorNotice error={error} /> : null}
+        <div className="modal-footer">
+          <Button onClick={onClose} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={frameToken.trim().length < 8 || callbackSecret.trim().length < 16}>
+            Encriptar e activar GPO Próprio
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ExpireOwnGpoModal({
+  integration,
+  onClose,
+  onSaved,
+}: {
+  integration: OwnGpoIntegration;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await expireAdminOwnGpoIntegration(integration.id, reason.trim());
+      await onSaved();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Encerrar integração sem reembolso"
+      description={`Encerra o pedido de ${integration.organizationName ?? integration.organizationId} como EXPIRED_NO_REFUND. O comerciante precisará de contratar e pagar novamente (100.000 Kz).`}
+    >
+      <form onSubmit={submit} className="stack">
+        <Field label="Motivo documentado para auditoria *">
+          <input
+            id="own-gpo-expire-reason"
+            className="input"
+            required
+            minLength={5}
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Ex.: Prazo de 15 dias excedido sem entrega da autorização/token da EMIS pela empresa contratante."
+          />
+        </Field>
+        {error ? <ErrorNotice error={error} /> : null}
+        <div className="modal-footer">
+          <Button onClick={onClose} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button type="submit" variant="danger" loading={busy} disabled={reason.trim().length < 5}>
+            Confirmar encerramento s/ reembolso
           </Button>
         </div>
       </form>

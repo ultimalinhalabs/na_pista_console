@@ -117,6 +117,17 @@ export default function SignUpPage() {
           <Button type="submit" variant="primary" loading={submitting} style={{ width: "100%", justifyContent: "center" }}>
             {submitting ? "A criar conta…" : "Criar conta"}
           </Button>
+          <p className="subtle" style={{ textAlign: "center", fontSize: 12, marginTop: "var(--np-space-3)", marginBottom: 0 }}>
+            Ao criar conta, concordas com os{" "}
+            <Link href="/termos" target="_blank">
+              Termos de Utilização
+            </Link>{" "}
+            e a{" "}
+            <Link href="/privacidade" target="_blank">
+              Política de Privacidade
+            </Link>{" "}
+            do Na Pista.
+          </p>
           <p className="subtle" style={{ textAlign: "center", fontSize: 13, marginTop: "var(--np-space-4)", marginBottom: 0 }}>
             Já tens conta? <Link href="/login">Entrar</Link>
           </p>

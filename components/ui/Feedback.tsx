@@ -66,7 +66,7 @@ export function StatusIndicator({ tone = "neutral", children }: { tone?: "neutra
  * for the code, the backend's own safe detail when it adds information,
  * and the request reference for support. Session expiry links to login.
  */
-export function ErrorNotice({ error, title }: { error: unknown; title?: string }) {
+export function ErrorNotice({ error, title, onRetry }: { error: unknown; title?: string; onRetry?: () => void }) {
   const detail = errorDetail(error);
   const requestId = error instanceof ApiError ? error.requestId : null;
   const unauthorized = error instanceof ApiError && error.status === 401;
@@ -78,6 +78,13 @@ export function ErrorNotice({ error, title }: { error: unknown; title?: string }
       {unauthorized && (
         <div className="alert-body">
           <Link href="/login">Entrar novamente</Link>
+        </div>
+      )}
+      {onRetry && !unauthorized && (
+        <div className="alert-body" style={{ marginTop: 8 }}>
+          <button type="button" className="btn btn-sm" onClick={onRetry}>
+            Tentar novamente
+          </button>
         </div>
       )}
       {requestId && <div className="request-ref">Referência: {requestId}</div>}

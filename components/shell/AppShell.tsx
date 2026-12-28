@@ -5,7 +5,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { SESSION_EXPIRED_EVENT } from "../../lib/api/errors";
 import { getOrganizationModules } from "../../lib/api/modules";
+import { getOrganizationSubscription } from "../../lib/api/subscriptions";
 import { MODULES_CHANGED_EVENT } from "../../lib/entitlementLabels";
+import { platformRoleCan } from "../../lib/platformPermissions";
+import { evaluateSubscriptionDeadline } from "../../lib/subscriptionDeadlines";
 import type { PlatformIdentity, PlatformMembership } from "../../lib/api/platformClient";
 import type { OrganizationModules } from "../../lib/api/types";
 import { activeNavPath, visibleNav } from "../../lib/navigation";
@@ -143,16 +146,25 @@ export function AppShell({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const router = useRouter();
+  const canReadSub = platformRoleCan(membership.roleKey, "subscription.read");
   // ADR-070: hide modules the plan does not enable. Unknown (loading/error) → role filter only; the API stays the authority.
   const { data: modules, reload: reloadModules } = useAsync(() => getOrganizationModules(organizationId), [organizationId]);
+  const { data: subscription, loading: subLoading, error: subError, reload: reloadSub } = useAsync(
+    () => getOrganizationSubscription(organizationId),
+    [organizationId],
+    { enabled: canReadSub },
+  );
 
   useEffect(() => {
     const onModulesChanged = () => {
       void reloadModules();
+      if (canReadSub) void reloadSub();
     };
     window.addEventListener(MODULES_CHANGED_EVENT, onModulesChanged);
     return () => window.removeEventListener(MODULES_CHANGED_EVENT, onModulesChanged);
-  }, [reloadModules]);
+  }, [reloadModules, reloadSub, canReadSub]);
+
+  const subDeadline = canReadSub && !subLoading && !subError ? evaluateSubscriptionDeadline(subscription) : null;
 
   useEffect(() => {
     async function onExpired() {
@@ -199,7 +211,39 @@ export function AppShell({
               <div className="alert-body">Esta organização está suspensa pela administração da plataforma. As operações podem estar bloqueadas até reactivação.</div>
             </div>
           )}
+          {subDeadline?.showGlobalBanner && membership.organization?.status !== "suspended" && (
+            <div className={`alert alert-${subDeadline.tone}`} role="status" style={{ marginBottom: "var(--np-space-4)" }}>
+              <div className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <div>
+                  <div className="alert-title">{subDeadline.headline}</div>
+                  <div className="alert-body">{subDeadline.detail}</div>
+                </div>
+                <Link href={`/o/${organizationId}/settings/plan`} className="btn btn-sm btn-primary">
+                  Gerir / Pagar plano →
+                </Link>
+              </div>
+            </div>
+          )}
           {children}
+          <footer
+            className="subtle"
+            style={{
+              marginTop: "var(--np-space-8)",
+              paddingTop: "var(--np-space-4)",
+              borderTop: "1px solid var(--np-border)",
+              display: "flex",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 12,
+              fontSize: 12,
+            }}
+          >
+            <span>Na Pista · Plataforma de Gestão e Comércio (Última Linha)</span>
+            <span className="row" style={{ gap: 14 }}>
+              <Link href="/termos">Termos de Utilização</Link>
+              <Link href="/privacidade">Política de Privacidade</Link>
+            </span>
+          </footer>
         </main>
       </div>
       <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} label="Navegação">

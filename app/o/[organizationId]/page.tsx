@@ -27,8 +27,14 @@ function countLabel(total: number | null | undefined): ReactNode {
   return formatCount(total);
 }
 
-function Block({ state, moduleName, children }: { state: { error: unknown; loading: boolean }; moduleName: string; children: ReactNode }) {
-  if (state.error) return isEntitlementError(state.error) ? <ModuleUnavailable moduleName={moduleName} /> : <ErrorNotice error={state.error} />;
+function Block({ state, moduleName, children }: { state: { error: unknown; loading: boolean; reload: () => Promise<void> }; moduleName: string; children: ReactNode }) {
+  if (state.error) {
+    return isEntitlementError(state.error) ? (
+      <ModuleUnavailable moduleName={moduleName} />
+    ) : (
+      <ErrorNotice error={state.error} onRetry={() => void state.reload()} />
+    );
+  }
   return <>{children}</>;
 }
 

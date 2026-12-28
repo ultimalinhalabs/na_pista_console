@@ -5,12 +5,43 @@ import { ApiError, notifySessionExpired, parseErrorResponse } from "./errors";
 
 const BASE = process.env.NEXT_PUBLIC_NA_PISTA_API_URL;
 
+const RETRYABLE_GET_STATUSES = new Set([500, 502, 503, 504]);
+const GET_RETRY_DELAYS_MS = [350, 800];
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchWithSafeGetRetry(url: string, init: RequestInit): Promise<Response> {
+  const isGet = (init.method ?? "GET").toUpperCase() === "GET";
+  const maxAttempts = isGet ? GET_RETRY_DELAYS_MS.length + 1 : 1;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      const res = await fetch(url, init);
+      if (isGet && RETRYABLE_GET_STATUSES.has(res.status) && attempt < maxAttempts - 1) {
+        await waitMs(GET_RETRY_DELAYS_MS[attempt]!);
+        continue;
+      }
+      return res;
+    } catch (error) {
+      if (isGet && error instanceof TypeError && attempt < maxAttempts - 1) {
+        await waitMs(GET_RETRY_DELAYS_MS[attempt]!);
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw new TypeError("Failed to fetch");
+}
+
 /**
  * Every call carries the caller's own Supabase session token — this UI
  * never invents authorization, never decides what a user may do; Na
  * Pista's own server-side pipeline (auth -> tenant -> permission ->
  * entitlement) is the only real gate (F20 brief §2/§22). A 401 here means
  * the session itself is invalid/expired; callers should sign the user out.
+ * Idempotent GET requests automatically retry up to twice on transient 5xx/network glitches.
  */
 async function requestNaPista(method: string, path: string, body?: unknown): Promise<{ data: unknown; pagination?: Pagination }> {
   const supabase = getSupabaseClient();
@@ -21,7 +52,7 @@ async function requestNaPista(method: string, path: string, body?: unknown): Pro
     throw new ApiError(401, "UNAUTHORIZED", "No active session", null);
   }
 
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await fetchWithSafeGetRetry(`${BASE}${path}`, {
     method,
     headers: {
       "content-type": "application/json",
@@ -47,7 +78,7 @@ export async function callNaPista<T>(method: string, path: string, body?: unknow
 
 /** Unauthenticated public Na Pista endpoint (e.g. GET /v1/plans). */
 export async function callNaPistaPublic<T>(method: string, path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await fetchWithSafeGetRetry(`${BASE}${path}`, {
     method,
     headers: { accept: "application/json" },
   });

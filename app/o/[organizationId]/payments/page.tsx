@@ -25,6 +25,7 @@ import {
 import { roleCan } from "../../../../lib/permissions";
 import { useSession } from "../../../../lib/session/SessionContext";
 import { statusInfo } from "../../../../lib/status";
+import { evaluateGpoDeadline, formatPtDate } from "../../../../lib/subscriptionDeadlines";
 import { useAsync } from "../../../../lib/useAsync";
 
 function formatDate(iso: string | null): string {
@@ -113,6 +114,7 @@ export default function OrganizationPaymentsPage() {
 
   const data = overview.data;
   const sub = data?.subscription ?? null;
+  const gpoDeadline = evaluateGpoDeadline(sub);
   const summary = data?.ledgerSummary;
 
   const ledgerColumns: Column<MerchantLedgerEntry>[] = [
@@ -212,7 +214,7 @@ export default function OrganizationPaymentsPage() {
         }
       />
 
-      {overview.error ? <ErrorNotice error={overview.error} /> : null}
+      {overview.error ? <ErrorNotice error={overview.error} onRetry={() => void overview.reload()} /> : null}
       {actionError ? <ErrorNotice error={actionError} /> : null}
 
       {data && !data.gatewayConfigured && (
@@ -277,6 +279,9 @@ export default function OrganizationPaymentsPage() {
                   <Badge tone={statusInfo("gpo_subscription", sub.status).tone}>
                     {statusInfo("gpo_subscription", sub.status).label}
                   </Badge>
+                  {gpoDeadline && (
+                    <Badge tone={gpoDeadline.tone === "info" ? "neutral" : gpoDeadline.tone}>{gpoDeadline.badgeText}</Badge>
+                  )}
                 </div>
                 <span className="subtle" style={{ fontSize: 13 }}>
                   Taxa de processamento: <strong>{sub.commissionPercent}%</strong> sobre cada venda paga via Multicaixa Express / QR.
@@ -293,8 +298,13 @@ export default function OrganizationPaymentsPage() {
                 { label: "Pacote GPO", value: <span className="mono">{sub.gpoPlanKey}</span> },
                 { label: "Mensalidade", value: sub.monthlyPriceMinor === 0 ? "Grátis (0 Kz)" : formatAoaDecimal(sub.monthlyPriceFormatted, sub.currency) },
                 { label: "Comissão por venda", value: `${sub.commissionPercent}%` },
-                { label: "Activo desde", value: formatDate(sub.activatedAt) },
-                { label: "Validade do período", value: sub.currentPeriodEnd ? formatDate(sub.currentPeriodEnd) : "Sem expiração (escalão gratuito)" },
+                { label: "Activo desde", value: formatPtDate(sub.activatedAt) },
+                {
+                  label: "Prazo de renovação",
+                  value: sub.currentPeriodEnd
+                    ? `${formatPtDate(sub.currentPeriodEnd)}${gpoDeadline ? ` (${gpoDeadline.badgeText})` : ""}`
+                    : "Sem expiração (escalão gratuito)",
+                },
               ]}
             />
           </div>
@@ -377,7 +387,7 @@ export default function OrganizationPaymentsPage() {
         description="Registo imutável de cada encomenda da Loja Online paga via EMIS GPO, com separação exacta entre taxa da plataforma e valor líquido do comerciante."
       >
         {ledger.error ? (
-          <ErrorNotice error={ledger.error} />
+          <ErrorNotice error={ledger.error} onRetry={() => void ledger.reload()} />
         ) : (
           <DataTable
             columns={ledgerColumns}
@@ -399,7 +409,7 @@ export default function OrganizationPaymentsPage() {
         description="Inclui pagamentos de subscrição / add-on GPO (Domínio A) e pagamentos de encomendas de consumidores (Domínio B), claramente separados."
       >
         {intents.error ? (
-          <ErrorNotice error={intents.error} />
+          <ErrorNotice error={intents.error} onRetry={() => void intents.reload()} />
         ) : (
           <DataTable
             columns={intentColumns}

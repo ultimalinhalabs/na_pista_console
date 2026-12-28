@@ -30,6 +30,7 @@ import {
 } from "../../../../../lib/entitlementLabels";
 import { useAsync } from "../../../../../lib/useAsync";
 import { statusInfo } from "../../../../../lib/status";
+import { evaluateSubscriptionDeadline, formatPtDate } from "../../../../../lib/subscriptionDeadlines";
 import { PageHeader, Section } from "../../../../../components/patterns/Page";
 import { Badge, DetailList } from "../../../../../components/ui/Data";
 import { Alert, EmptyState, ErrorNotice, PermissionDenied, Skeleton } from "../../../../../components/ui/Feedback";
@@ -37,11 +38,6 @@ import { Button, ButtonLink } from "../../../../../components/ui/Button";
 import { ConfirmDialog } from "../../../../../components/ui/Overlay";
 import { Field } from "../../../../../components/ui/Form";
 import { useToast } from "../../../../../components/ui/Toast";
-
-function formatShortDate(iso: string | null): string {
-  if (!iso) return "—";
-  return iso.slice(0, 10);
-}
 
 /**
  * Standalone Merchant Plan & Subscription Page (ADR-078).
@@ -95,6 +91,8 @@ export default function OrganizationPlanPage() {
 
   const sub = subscription.data;
   const hasLiveSub = isLiveSubscription(sub?.status);
+  const subDeadline = evaluateSubscriptionDeadline(sub);
+  const currentPlanObj = plans.data?.find((p) => p.key === sub?.planKey) ?? null;
 
   async function handleSelectPlan(plan: Plan) {
     setSelectingKey(plan.key);
@@ -175,7 +173,7 @@ export default function OrganizationPlanPage() {
 
       <Section title="Subscrição actual">
         {subscription.error ? (
-          <ErrorNotice error={subscription.error} />
+          <ErrorNotice error={subscription.error} onRetry={() => void subscription.reload()} />
         ) : subscription.loading && sub === null ? (
           <Skeleton height={110} />
         ) : !sub ? (
@@ -185,20 +183,84 @@ export default function OrganizationPlanPage() {
           />
         ) : (
           <div className="card stack">
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
               <div className="stack-sm" style={{ gap: 4 }}>
                 <div className="row">
                   <strong style={{ fontSize: 16 }}>{sub.planName}</strong>
                   <Badge tone={statusInfo("subscription", sub.status).tone}>{statusInfo("subscription", sub.status).label}</Badge>
+                  {subDeadline.badgeText !== statusInfo("subscription", sub.status).label && (
+                    <Badge tone={subDeadline.tone === "info" ? "neutral" : subDeadline.tone}>{subDeadline.badgeText}</Badge>
+                  )}
                 </div>
                 <span className="subtle mono" style={{ fontSize: 12 }}>
                   {sub.planKey}
                 </span>
               </div>
-              {canManage && hasLiveSub && (
-                <Button size="sm" variant="danger" onClick={() => setCanceling(true)}>
-                  Cancelar subscrição
-                </Button>
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                {canManage && currentPlanObj?.priceMinor && currentPlanObj.priceMinor > 0 && (
+                  <Button
+                    size="sm"
+                    variant={subDeadline.urgency === "ok" ? "secondary" : "primary"}
+                    loading={payingPlanKey === sub.planKey}
+                    disabled={payingPlanKey !== null}
+                    onClick={() => handlePayPlanWithGpo(sub.planKey, sub.planName, currentPlanObj.priceMinor, currentPlanObj.currency)}
+                  >
+                    {sub.status === "ACTIVE" ? "Renovar agora (EMIS GPO)" : "Pagar e activar (EMIS GPO)"}
+                  </Button>
+                )}
+                {canManage && hasLiveSub && (
+                  <Button size="sm" variant="danger" onClick={() => setCanceling(true)}>
+                    Cancelar subscrição
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {/* Prazo & Ciclo de Pagamento */}
+            <div
+              className="stack-sm"
+              style={{
+                padding: 12,
+                borderRadius: 8,
+                border: "1px solid var(--np-border)",
+                background: "var(--np-surface-2, rgba(255,255,255,0.02))",
+              }}
+            >
+              <div className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <strong style={{ fontSize: 13 }}>{subDeadline.headline}</strong>
+                <span className="subtle" style={{ fontSize: 12 }}>
+                  Data limite: <strong>{subDeadline.dueDateLabel}</strong>
+                </span>
+              </div>
+              <span className="muted" style={{ fontSize: 13 }}>
+                {subDeadline.detail}
+              </span>
+              {subDeadline.elapsedPercent !== null && (
+                <div
+                  aria-label={`Progresso do ciclo de facturação: ${subDeadline.elapsedPercent}%`}
+                  style={{
+                    height: 6,
+                    width: "100%",
+                    borderRadius: 999,
+                    background: "var(--np-border)",
+                    overflow: "hidden",
+                    marginTop: 4,
+                  }}
+                >
+                  <div
+                    style={{
+                      height: "100%",
+                      width: `${subDeadline.elapsedPercent}%`,
+                      background:
+                        subDeadline.tone === "danger"
+                          ? "var(--np-danger, #dc2626)"
+                          : subDeadline.tone === "warning"
+                            ? "var(--np-warning, #d97706)"
+                            : "var(--np-success, #16a34a)",
+                      transition: "width 0.25s ease",
+                    }}
+                  />
+                </div>
               )}
             </div>
 
@@ -229,28 +291,28 @@ export default function OrganizationPlanPage() {
             )}
             {sub.status === "TRIALING" && (
               <Alert tone="success" title="Período experimental activo">
-                Os módulos deste plano estão disponíveis até <strong>{formatShortDate(sub.trialEndsAt)}</strong>.{" "}
+                Os módulos deste plano estão disponíveis até <strong>{formatPtDate(sub.trialEndsAt)}</strong>.{" "}
                 {enabledModuleKeys.includes("catalog.enabled") ? <Link href={`/o/${org}/products`}>Abrir catálogo de produtos</Link> : <Link href={`/o/${org}`}>Abrir visão geral</Link>}.
               </Alert>
             )}
             {sub.status === "ACTIVE" && (
               <Alert tone="success" title="Subscrição activa">
-                Todos os módulos contratados neste plano estão operacionais.{" "}
+                Todos os módulos contratados neste plano estão operacionais até <strong>{formatPtDate(sub.currentPeriodEnd)}</strong>.{" "}
                 {enabledModuleKeys.includes("catalog.enabled") ? <Link href={`/o/${org}/products`}>Gerir catálogo</Link> : <Link href={`/o/${org}`}>Abrir visão geral</Link>}.
               </Alert>
             )}
             {(sub.status === "SUSPENDED" || sub.status === "PAST_DUE") && (
               <Alert tone="danger" title="Acesso restrito">
-                A subscrição encontra-se em estado <strong>{statusInfo("subscription", sub.status).label}</strong>. Contacta a administração da plataforma para regularizar o acesso.
+                A subscrição encontra-se em estado <strong>{statusInfo("subscription", sub.status).label}</strong>. Regulariza o pagamento via EMIS GPO ou contacta a administração da plataforma.
               </Alert>
             )}
 
             <DetailList
               items={[
-                { label: "Início do período", value: formatShortDate(sub.currentPeriodStart) },
-                { label: "Fim do período", value: formatShortDate(sub.currentPeriodEnd) },
-                ...(sub.trialEndsAt ? [{ label: "Fim do período experimental", value: formatShortDate(sub.trialEndsAt) }] : []),
-                ...(sub.canceledAt ? [{ label: "Cancelada em", value: formatShortDate(sub.canceledAt) }] : []),
+                { label: "Início do período", value: formatPtDate(sub.currentPeriodStart) },
+                { label: "Data limite / Fim do período", value: formatPtDate(sub.currentPeriodEnd) },
+                ...(sub.trialEndsAt ? [{ label: "Fim do período experimental", value: formatPtDate(sub.trialEndsAt) }] : []),
+                ...(sub.canceledAt ? [{ label: "Cancelada em", value: formatPtDate(sub.canceledAt) }] : []),
                 ...(sub.cancelReason ? [{ label: "Motivo do cancelamento", value: sub.cancelReason }] : []),
               ]}
             />

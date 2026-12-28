@@ -408,7 +408,7 @@ export default function OrganizationPaymentsPage() {
                   <Badge tone="neutral">Prazo máx.: 15 dias</Badge>
                 </div>
                 <p className="muted" style={{ margin: "4px 0 0", fontSize: 13.5 }}>
-                  A equipa técnica da Última Linha integra o seu próprio terminal EMIS GPO na sua Loja Online em até <strong>15 dias</strong> após
+                  A equipa técnica da <strong>Airton Alexandre, Lda - Prestação de Serviços</strong> integra o seu próprio terminal EMIS GPO na sua Loja Online em até <strong>15 dias</strong> após
                   confirmação do pagamento. <strong>Pré-requisito obrigatório:</strong> a sua empresa deve já possuir autorização oficial da EMIS
                   antes de efectuar o pagamento. Caso o prazo de 15 dias seja excedido por falta de autorização ou falha da empresa contratante,{" "}
                   <strong>não haverá reembolso</strong> e será necessário pagar novamente o serviço.
@@ -440,7 +440,7 @@ export default function OrganizationPaymentsPage() {
                   </Alert>
                 )}
                 {ownGpo.status === "IN_PROGRESS" && !ownGpo.isSlaOverdue && (
-                  <Alert tone="info" title={`Integração em execução pela equipa Última Linha · Faltam ${ownGpo.slaDaysRemaining ?? 0} dia(s)`}>
+                  <Alert tone="info" title={`Integração em execução (Airton Alexandre, Lda) · Faltam ${ownGpo.slaDaysRemaining ?? 0} dia(s)`}>
                     Pagamento de <strong>{formatAoaDecimal(ownGpo.feeAmount, ownGpo.currency)}</strong> confirmado em{" "}
                     <strong>{formatPtDate(ownGpo.paidAt)}</strong>. Data limite do SLA de 15 dias:{" "}
                     <strong>{formatPtDate(ownGpo.slaDeadlineAt)}</strong>. Garanta o envio atempado das credenciais EMIS solicitadas pela nossa equipa.
@@ -617,7 +617,7 @@ function OwnGpoContractModal({
               A sua empresa deve <strong>já possuir autorização oficial da EMIS</strong> para operar com terminal GPO próprio.
             </li>
             <li>
-              A equipa da Última Linha executa a integração técnica num prazo máximo de <strong>15 dias</strong> após a confirmação do pagamento.
+              A equipa da <strong>Airton Alexandre, Lda - Prestação de Serviços</strong> executa a integração técnica num prazo máximo de <strong>15 dias</strong> após a confirmação do pagamento.
             </li>
             <li>
               Se o prazo de 15 dias for excedido por falta de autorização da EMIS, credenciais ou outra falha da empresa contratante,{" "}

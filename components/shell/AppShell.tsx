@@ -238,7 +238,7 @@ export function AppShell({
               fontSize: 12,
             }}
           >
-            <span>Na Pista · Plataforma de Gestão e Comércio (Última Linha)</span>
+            <span>Na Pista · Airton Alexandre, Lda - Prestação de Serviços</span>
             <span className="row" style={{ gap: 14 }}>
               <Link href="/termos">Termos de Utilização</Link>
               <Link href="/privacidade">Política de Privacidade</Link>

@@ -18,7 +18,7 @@ export default function TermsPage() {
         <header className="stack-sm">
           <h1 style={{ fontSize: 26, margin: 0 }}>Termos e Condições de Utilização — Na Pista</h1>
           <p className="subtle" style={{ margin: 0, fontSize: 13 }}>
-            Última actualização: Dezembro de 2026 · Jurisdição: República de Angola · Operado por Última Linha
+            Última actualização: Dezembro de 2026 · Jurisdição: República de Angola · Operado por Airton Alexandre, Lda - Prestação de Serviços
           </p>
         </header>
 
@@ -26,10 +26,10 @@ export default function TermsPage() {
           <section className="stack-sm">
             <h2 style={{ fontSize: 17, margin: 0 }}>1. Objecto e Papel da Plataforma</h2>
             <p className="muted" style={{ margin: 0 }}>
-              O <strong>Na Pista</strong> é uma plataforma tecnológica em modelo <em>Software as a Service</em> (SaaS) desenvolvida e operada pela{" "}
-              <strong>Última Linha</strong> para gestão comercial, operações de produtos/serviços e disponibilização de Loja Online. A Última Linha
-              actua estritamente como fornecedora de software e infraestrutura técnica, não sendo vendedora, produtora nem transportadora dos artigos
-              comercializados pelos Comerciantes.
+              O <strong>Na Pista</strong> é uma plataforma tecnológica em modelo <em>Software as a Service</em> (SaaS) operada comercialmente por{" "}
+              <strong>Airton Alexandre, Lda - Prestação de Serviços</strong> para gestão comercial, operações de produtos/serviços e disponibilização
+              de Loja Online. A <strong>Airton Alexandre, Lda - Prestação de Serviços</strong> actua estritamente como fornecedora de software e
+              infraestrutura técnica, não sendo vendedora, produtora nem transportadora dos artigos comercializados pelos Comerciantes.
             </p>
           </section>
 
@@ -74,8 +74,9 @@ export default function TermsPage() {
           <section className="stack-sm">
             <h2 style={{ fontSize: 17, margin: 0 }}>6. Propriedade Intelectual e Foro</h2>
             <p className="muted" style={{ margin: 0 }}>
-              O software, marca e arquitectura do Na Pista pertencem à Última Linha; os dados de catálogo, clientes e operações pertencem ao respectivo
-              Comerciante. Estes Termos regem-se pela legislação da República de Angola, com foro eleito na Comarca de Luanda.
+              O software, marca e arquitectura do Na Pista pertencem à <strong>Airton Alexandre, Lda - Prestação de Serviços</strong>; os dados de
+              catálogo, clientes e operações pertencem ao respectivo Comerciante. Estes Termos regem-se pela legislação da República de Angola, com foro
+              eleito na Comarca de Luanda.
             </p>
           </section>
         </div>

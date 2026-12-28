@@ -18,7 +18,7 @@ export default function PrivacyPage() {
         <header className="stack-sm">
           <h1 style={{ fontSize: 26, margin: 0 }}>Política de Privacidade — Na Pista</h1>
           <p className="subtle" style={{ margin: 0, fontSize: 13 }}>
-            Última actualização: Dezembro de 2026 · Alinhada à Lei n.º 22/11 de Protecção de Dados Pessoais (República de Angola)
+            Última actualização: Dezembro de 2026 · Operado por Airton Alexandre, Lda - Prestação de Serviços · Alinhada à Lei n.º 22/11 (Angola)
           </p>
         </header>
 

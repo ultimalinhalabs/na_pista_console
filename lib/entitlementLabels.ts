@@ -15,6 +15,7 @@ export const ENTITLEMENT_LABELS: Record<string, { label: string; short: string }
   "services.enabled": { label: "Serviços, Profissionais e Marcações", short: "Serviços" },
   "storefront.enabled": { label: "Loja Pública (Storefront)", short: "Loja Pública" },
   "storefront.checkout.enabled": { label: "Checkout Público Online", short: "Checkout Online" },
+  "notifications.custom_smtp.enabled": { label: "SMTP Próprio (Notificações)", short: "SMTP Próprio" },
   "products.max": { label: "Limite de produtos", short: "Máx. produtos" },
   "services.max": { label: "Limite de serviços", short: "Máx. serviços" },
   "members.max": { label: "Limite de membros da equipa", short: "Máx. membros" },

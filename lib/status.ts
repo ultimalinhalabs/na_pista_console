@@ -98,6 +98,15 @@ const STATUS: Record<string, Record<string, { label: string; tone: BadgeTone }>>
     FAILED: { label: "Pagamento falhado", tone: "danger" },
     REFUNDED: { label: "Reembolsado", tone: "neutral" },
   },
+  notification: {
+    PENDING: { label: "Pendente", tone: "neutral" },
+    SENDING: { label: "A enviar", tone: "gold" },
+    SENT: { label: "Enviado", tone: "success" },
+    RETRY_SCHEDULED: { label: "Reenvio agendado", tone: "warning" },
+    FAILED: { label: "Falhado", tone: "danger" },
+    DEAD_LETTER: { label: "Falha definitiva", tone: "danger" },
+    SKIPPED: { label: "Ignorado", tone: "neutral" },
+  },
 };
 
 export type StatusDomain = keyof typeof STATUS;

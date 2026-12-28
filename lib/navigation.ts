@@ -67,6 +67,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Definições",
     items: [
       { label: "Organização", path: "/settings", keywords: "settings organization timezone fuso horario" },
+      { label: "Notificações", path: "/settings/notifications", permission: "notifications.read", keywords: "notifications email smtp brevo alertas clientes" },
       { label: "Plano e subscrição", path: "/settings/plan", platformPermission: "subscription.read", keywords: "plan subscription pacote subscricao modulos limites" },
       { label: "Equipa", path: "/settings/team", platformPermission: "membership.read", keywords: "team members membros roles" },
       { label: "Permissões", path: "/settings/permissions", keywords: "permissions roles papeis" },

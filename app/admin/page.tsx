@@ -22,6 +22,14 @@ import {
   type AdminOrganizationSummary,
 } from "../../lib/api/admin";
 import { formatAoaDecimal, type GpoAddonPlan, type OwnGpoIntegration } from "../../lib/api/payments";
+import {
+  getAdminNotificationsOverview,
+  notificationEventLabel,
+  notificationProviderLabel,
+  retryAdminNotificationMessage,
+  sendAdminPlatformTestEmail,
+  type DispatchOutcome,
+} from "../../lib/api/notifications";
 import type { Plan, PlanEntitlement, SubscriptionStatus } from "../../lib/api/subscriptions";
 import { entitlementLabel, entitlementShortLabel, formatPlanPrice, splitEntitlements } from "../../lib/entitlementLabels";
 import { useAsync } from "../../lib/useAsync";
@@ -61,8 +69,13 @@ function PlatformAdminContent() {
   const { loading, authenticated, identity, signOut } = useSession();
   const router = useRouter();
   const toast = useToast();
-  const [tab, setTab] = useState<"organizations" | "plans" | "gpo">("organizations");
+  const [tab, setTab] = useState<"organizations" | "plans" | "gpo" | "notifications">("organizations");
   const [orgQuery, setOrgQuery] = useState("");
+  const [adminTestEmail, setAdminTestEmail] = useState("");
+  const [sendingAdminTest, setSendingAdminTest] = useState(false);
+  const [adminTestResult, setAdminTestResult] = useState<DispatchOutcome | null>(null);
+  const [adminTestError, setAdminTestError] = useState<unknown>(null);
+  const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
 
   const [editingPlan, setEditingPlan] = useState<Plan | "new" | null>(null);
   const [editingGpoPlan, setEditingGpoPlan] = useState<GpoAddonPlan | null>(null);
@@ -84,6 +97,14 @@ function PlatformAdminContent() {
   const gpoPlans = useAsync(() => listAdminGpoPlans(), [], { enabled: isAdmin });
   const ownGpoIntegrations = useAsync(() => listAdminOwnGpoIntegrations(), [], { enabled: isAdmin });
   const paymentsOverview = useAsync(() => getAdminPaymentsOverview(), [], { enabled: isAdmin });
+  const notificationsOverview = useAsync(() => getAdminNotificationsOverview(), [], { enabled: isAdmin });
+
+  useEffect(() => {
+    const defaultAlert = notificationsOverview.data?.platformAlertEmails[0];
+    if (defaultAlert && !adminTestEmail) {
+      setAdminTestEmail(defaultAlert);
+    }
+  }, [notificationsOverview.data, adminTestEmail]);
 
   const filteredOrganizations = useMemo(() => {
     const list = organizations.data ?? [];
@@ -132,8 +153,52 @@ function PlatformAdminContent() {
   const orgList = organizations.data ?? [];
   const planList = plans.data ?? [];
   const gpoPlanList = gpoPlans.data ?? [];
+  const notifData = notificationsOverview.data;
+  const queuedNotifCount =
+    (notifData?.statusCounts?.RETRY_SCHEDULED ?? 0) +
+    (notifData?.statusCounts?.DEAD_LETTER ?? 0) +
+    (notifData?.statusCounts?.FAILED ?? 0);
   const activeSubs = orgList.filter((o) => o.subscription && (o.subscription.status === "ACTIVE" || o.subscription.status === "TRIALING")).length;
   const pendingSubs = orgList.filter((o) => o.subscription?.status === "PENDING").length;
+
+  async function handleAdminSendTestEmail(e: React.FormEvent) {
+    e.preventDefault();
+    if (!adminTestEmail.trim()) return;
+    setSendingAdminTest(true);
+    setAdminTestError(null);
+    setAdminTestResult(null);
+    try {
+      const outcome = await sendAdminPlatformTestEmail(adminTestEmail.trim());
+      setAdminTestResult(outcome);
+      await notificationsOverview.reload();
+      if (outcome.status === "SENT") {
+        toast.success(`Email de teste enviado via ${notificationProviderLabel(outcome.providerUsed)}.`);
+      } else {
+        toast.info("Email de teste colocado na fila de reenvio — consulte o estado abaixo.");
+      }
+    } catch (err) {
+      setAdminTestError(err);
+    } finally {
+      setSendingAdminTest(false);
+    }
+  }
+
+  async function handleRetryNotification(messageId: string) {
+    setRetryingMessageId(messageId);
+    try {
+      const outcome = await retryAdminNotificationMessage(messageId);
+      await notificationsOverview.reload();
+      if (outcome.status === "SENT") {
+        toast.success(`Notificação reenviada com sucesso via ${notificationProviderLabel(outcome.providerUsed)}.`);
+      } else {
+        toast.info(`Tentativa registada — estado actual: ${statusInfo("notification", outcome.status).label}.`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Não foi possível reenviar a notificação.");
+    } finally {
+      setRetryingMessageId(null);
+    }
+  }
 
   return (
     <main className="container" style={{ maxWidth: 1160 }}>
@@ -182,6 +247,9 @@ function PlatformAdminContent() {
         </button>
         <button type="button" role="tab" className="tab" aria-selected={tab === "gpo"} onClick={() => setTab("gpo")}>
           Pagamentos EMIS GPO ({gpoPlanList.length})
+        </button>
+        <button type="button" role="tab" className="tab" aria-selected={tab === "notifications"} onClick={() => setTab("notifications")}>
+          Notificações{queuedNotifCount > 0 ? ` (${queuedNotifCount})` : ""}
         </button>
       </div>
 
@@ -638,6 +706,255 @@ function PlatformAdminContent() {
                         )}
                       </div>
                     ),
+                  },
+                ]}
+              />
+            )}
+          </Section>
+        </>
+      )}
+
+      {tab === "notifications" && (
+        <>
+          <Section
+            title="Motor de Notificações (Brevo ⇄ SMTP)"
+            description="Monitorização em tempo real do limite diário gratuito da Brevo (300/dia com comutação suave aos 260 e reserva de 40 para alertas críticos) e cobertura automática por SMTP."
+            actions={
+              <Button size="sm" onClick={() => void notificationsOverview.reload()}>
+                Actualizar
+              </Button>
+            }
+          >
+            {notificationsOverview.error ? (
+              <ErrorNotice error={notificationsOverview.error} onRetry={() => void notificationsOverview.reload()} />
+            ) : !notifData ? (
+              <Skeleton height={120} />
+            ) : (
+              <div className="stack">
+                <div className="grid-4">
+                  <Stat
+                    label="Brevo (Primário)"
+                    value={
+                      <span className="row" style={{ gap: 8 }}>
+                        <span>
+                          {notifData.brevo.sentToday} / {notifData.brevo.dailyLimit}
+                        </span>
+                        <Badge tone={notifData.brevo.configured ? "success" : "warning"}>
+                          {notifData.brevo.configured ? "Configurado" : "Pendente"}
+                        </Badge>
+                      </span>
+                    }
+                    hint={`Corte suave: ${notifData.brevo.softLimit} · Reserva crítica: ${notifData.brevo.dailyLimit - notifData.brevo.softLimit}`}
+                  />
+                  <Stat
+                    label="SMTP Plataforma (Cobertura)"
+                    value={
+                      <span className="row" style={{ gap: 8 }}>
+                        <span>{notifData.platformSmtp.sentToday} hoje</span>
+                        <Badge tone={notifData.platformSmtp.configured ? "success" : "warning"}>
+                          {notifData.platformSmtp.configured ? "Configurado" : "Pendente"}
+                        </Badge>
+                      </span>
+                    }
+                    hint={notifData.platformSmtp.host ?? "Definir NA_PISTA_SMTP_*"}
+                  />
+                  <Stat
+                    label="Failovers Hoje"
+                    value={String(notifData.platformSmtp.failoversToday)}
+                    hint="Comutações automáticas Brevo ⇄ SMTP"
+                  />
+                  <Stat
+                    label="Fila / Falhas"
+                    value={String(queuedNotifCount)}
+                    hint={`${notifData.statusCounts.SENT ?? 0} entregues · ${notifData.statusCounts.DEAD_LETTER ?? 0} em dead-letter`}
+                  />
+                </div>
+
+                <div className="card stack-sm">
+                  <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                    <div>
+                      <strong>Quota diária Brevo ({notifData.usageDate} UTC)</strong>
+                      <span className="subtle" style={{ display: "block", fontSize: 12 }}>
+                        Primário activo: <code className="mono">{notifData.primaryProvider.toUpperCase()}</code> · Alertas internos:{" "}
+                        <code className="mono">{notifData.platformAlertEmails.join(", ")}</code>
+                      </span>
+                    </div>
+                    <Badge
+                      tone={
+                        notifData.brevo.sentToday >= notifData.brevo.dailyLimit
+                          ? "danger"
+                          : notifData.brevo.sentToday >= notifData.brevo.softLimit
+                            ? "warning"
+                            : "success"
+                      }
+                    >
+                      {notifData.brevo.sentToday >= notifData.brevo.dailyLimit
+                        ? "Quota Brevo esgotada (SMTP activo)"
+                        : notifData.brevo.sentToday >= notifData.brevo.softLimit
+                          ? "Modo reserva crítica (tráfego normal no SMTP)"
+                          : `${notifData.brevo.remainingBeforeSoftLimit} envios até corte suave`}
+                    </Badge>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label="Utilização diária Brevo"
+                    aria-valuenow={notifData.brevo.sentToday}
+                    aria-valuemin={0}
+                    aria-valuemax={notifData.brevo.dailyLimit}
+                    style={{
+                      width: "100%",
+                      height: 10,
+                      borderRadius: 999,
+                      background: "var(--np-border)",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${Math.min(100, Math.round((notifData.brevo.sentToday / Math.max(1, notifData.brevo.dailyLimit)) * 100))}%`,
+                        height: "100%",
+                        background:
+                          notifData.brevo.sentToday >= notifData.brevo.dailyLimit
+                            ? "var(--np-danger)"
+                            : notifData.brevo.sentToday >= notifData.brevo.softLimit
+                              ? "var(--np-warning)"
+                              : "var(--np-success)",
+                        transition: "width 0.25s ease",
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </Section>
+
+          <Section
+            title="Testar entrega da plataforma"
+            description="Dispara um email real de diagnóstico através do router Brevo ⇄ SMTP e actualiza o monitor acima."
+          >
+            <form className="card stack" onSubmit={handleAdminSendTestEmail}>
+              <div className="row" style={{ alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
+                <div style={{ flex: "1 1 280px" }}>
+                  <Field label="Destinatário de teste">
+                    <input
+                      id="admin-notif-test-email"
+                      type="email"
+                      className="input"
+                      required
+                      value={adminTestEmail}
+                      onChange={(e) => setAdminTestEmail(e.target.value)}
+                      placeholder="napista.ao@gmail.com"
+                    />
+                  </Field>
+                </div>
+                <div style={{ marginBottom: "var(--np-space-4)" }}>
+                  <Button type="submit" variant="primary" loading={sendingAdminTest} disabled={!adminTestEmail.trim()}>
+                    Enviar email de teste
+                  </Button>
+                </div>
+              </div>
+              {adminTestError ? <ErrorNotice error={adminTestError} /> : null}
+              {adminTestResult && (
+                <Alert
+                  tone={adminTestResult.status === "SENT" ? "success" : "warning"}
+                  title={
+                    adminTestResult.status === "SENT"
+                      ? `Entregue via ${notificationProviderLabel(adminTestResult.providerUsed)}${adminTestResult.failoverUsed ? " (com failover automático)" : ""}`
+                      : `Envio adiado (${statusInfo("notification", adminTestResult.status).label})`
+                  }
+                >
+                  {adminTestResult.status === "SENT"
+                    ? `Email entregue com sucesso para ${adminTestEmail}.`
+                    : `Diagnóstico: ${adminTestResult.errorCode ?? "NO_EMAIL_PROVIDER_CONFIGURED"}. Configure NA_PISTA_BREVO_API_KEY e/ou NA_PISTA_SMTP_* na Vercel.`}
+                </Alert>
+              )}
+            </form>
+          </Section>
+
+          <Section
+            title="Outbox global e fila de reenvio"
+            description="Últimas 40 notificações da plataforma e dos comerciantes. Mensagens com falha ou em dead-letter podem ser reenviadas manualmente."
+          >
+            {notificationsOverview.error ? (
+              <ErrorNotice error={notificationsOverview.error} />
+            ) : (
+              <DataTable
+                rows={notifData?.recentMessages ?? null}
+                rowKey={(m) => m.id}
+                empty={{ title: "Nenhuma notificação registada na plataforma ainda." }}
+                columns={[
+                  {
+                    key: "date",
+                    header: "Data",
+                    cell: (m) => <span className="mono subtle">{formatDate(m.sentAt ?? m.createdAt)}</span>,
+                  },
+                  {
+                    key: "scope",
+                    header: "Camada",
+                    cell: (m) => (
+                      <Badge tone={m.scope === "PLATFORM" ? "gold" : "neutral"}>
+                        {m.scope === "PLATFORM" ? "Plataforma" : "Comerciante"}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    key: "event",
+                    header: "Evento",
+                    wrap: true,
+                    cell: (m) => (
+                      <div className="stack-sm" style={{ gap: 2 }}>
+                        <strong>{notificationEventLabel(m.eventType)}</strong>
+                        <span className="subtle" style={{ fontSize: 12 }}>
+                          {m.recipientEmail}
+                        </span>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: "provider",
+                    header: "Fornecedor",
+                    cell: (m) => (
+                      <div className="row" style={{ gap: 6 }}>
+                        <span>{notificationProviderLabel(m.providerUsed)}</span>
+                        {m.failoverUsed && <Badge tone="gold">Failover</Badge>}
+                      </div>
+                    ),
+                  },
+                  {
+                    key: "status",
+                    header: "Estado",
+                    cell: (m) => {
+                      const info = statusInfo("notification", m.status);
+                      return (
+                        <div className="stack-sm" style={{ gap: 2 }}>
+                          <Badge tone={info.tone}>
+                            {info.label} ({m.attempts}/{m.maxAttempts})
+                          </Badge>
+                          {m.lastErrorCode && m.status !== "SENT" && (
+                            <span className="subtle mono" style={{ fontSize: 11 }}>
+                              {m.lastErrorCode}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    },
+                  },
+                  {
+                    key: "actions",
+                    header: "Acções",
+                    srHeader: true,
+                    cell: (m) =>
+                      m.status !== "SENT" && m.status !== "SKIPPED" ? (
+                        <Button
+                          size="sm"
+                          loading={retryingMessageId === m.id}
+                          onClick={() => void handleRetryNotification(m.id)}
+                        >
+                          Reenviar agora
+                        </Button>
+                      ) : (
+                        <span className="subtle">—</span>
+                      ),
                   },
                 ]}
               />

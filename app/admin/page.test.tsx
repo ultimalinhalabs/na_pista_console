@@ -25,6 +25,19 @@ const adminApi = vi.hoisted(() => ({
 }));
 vi.mock("../../lib/api/admin", () => adminApi);
 
+const notificationsApi = vi.hoisted(() => ({
+  getAdminNotificationsOverview: vi.fn(),
+  retryAdminNotificationMessage: vi.fn(),
+  sendAdminPlatformTestEmail: vi.fn(),
+}));
+vi.mock("../../lib/api/notifications", async () => {
+  const actual = await vi.importActual<typeof import("../../lib/api/notifications")>("../../lib/api/notifications");
+  return {
+    ...actual,
+    ...notificationsApi,
+  };
+});
+
 const { useSessionMock } = vi.hoisted(() => ({ useSessionMock: vi.fn() }));
 vi.mock("../../lib/session/SessionContext", () => ({ useSession: useSessionMock }));
 
@@ -109,6 +122,53 @@ beforeEach(() => {
     settledByPurpose: [],
     activeGpoOrganizationsByTier: [],
     commerceLedgerTotals: { totalGross: "0.00", totalPlatformFees: "0.00", totalMerchantNet: "0.00" },
+  });
+  notificationsApi.getAdminNotificationsOverview.mockResolvedValue({
+    usageDate: "2026-12-28",
+    primaryProvider: "brevo",
+    platformAlertEmails: ["napista.ao@gmail.com"],
+    senderDefaults: { fromName: "Na Pista", fromEmail: "napista.ao@gmail.com", replyToEmail: null },
+    brevo: {
+      configured: true,
+      sentToday: 240,
+      failedToday: 1,
+      softLimit: 260,
+      dailyLimit: 300,
+      remainingBeforeSoftLimit: 20,
+      remainingHard: 60,
+    },
+    platformSmtp: {
+      configured: true,
+      host: "smtp.gmail.com",
+      sentToday: 5,
+      failedToday: 0,
+      failoversToday: 2,
+    },
+    statusCounts: { SENT: 245, DEAD_LETTER: 1 },
+    recentMessages: [
+      {
+        id: "msg-dead-1",
+        organizationId: "org-1",
+        scope: "PLATFORM",
+        eventType: "PLATFORM_OWN_GPO_PAID_ADMIN_SLA",
+        priority: "CRITICAL",
+        recipientEmail: "napista.ao@gmail.com",
+        recipientName: null,
+        recipientRole: "PLATFORM_ADMIN",
+        subject: "[URGENTE] Novo pedido GPO Próprio",
+        status: "DEAD_LETTER",
+        attempts: 5,
+        maxAttempts: 5,
+        providerUsed: null,
+        failoverUsed: true,
+        lastErrorCode: "SMTP_TIMEOUT",
+        lastErrorMessage: "Timeout",
+        nextAttemptAt: "2026-12-28T10:00:00Z",
+        sentAt: null,
+        createdAt: "2026-12-28T09:00:00Z",
+      },
+    ],
+    recentAttempts: [],
   });
 });
 
@@ -221,5 +281,35 @@ describe("PlatformAdminPage", () => {
         expect.objectContaining({ commissionRateBps: 1800, monthlyPriceMinor: 0, status: "ACTIVE" }),
       ),
     );
+  });
+
+  it("PLATFORM_ADMIN monitors Brevo quota, sends a platform test email, and retries a failed notification", async () => {
+    notificationsApi.sendAdminPlatformTestEmail.mockResolvedValue({
+      messageId: "msg-test-1",
+      status: "SENT",
+      providerUsed: "BREVO",
+      failoverUsed: false,
+    });
+    notificationsApi.retryAdminNotificationMessage.mockResolvedValue({
+      messageId: "msg-dead-1",
+      status: "SENT",
+      providerUsed: "PLATFORM_SMTP",
+      failoverUsed: true,
+    });
+
+    render(<PlatformAdminPage />);
+    await screen.findByText("Padaria Nova");
+
+    await userEvent.click(screen.getByRole("tab", { name: /Notificações/ }));
+    expect(await screen.findByText("240 / 300")).toBeInTheDocument();
+    expect(screen.getByText(/SLA 15d GPO Próprio/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Enviar email de teste" }));
+    await waitFor(() =>
+      expect(notificationsApi.sendAdminPlatformTestEmail).toHaveBeenCalledWith("napista.ao@gmail.com"),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Reenviar agora" }));
+    await waitFor(() => expect(notificationsApi.retryAdminNotificationMessage).toHaveBeenCalledWith("msg-dead-1"));
   });
 });

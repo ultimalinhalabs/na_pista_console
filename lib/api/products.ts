@@ -1,5 +1,4 @@
-import { callNaPista, callNaPistaPage, NA_PISTA_API_URL, type PageResult } from "./naPistaClient";
-import { getSupabaseClient } from "../supabase/client";
+import { callNaPista, callNaPistaPage, getFreshAccessToken, NA_PISTA_API_URL, type PageResult } from "./naPistaClient";
 import type { Product, ProductImage, ProductUnit, ProductVariant, Visibility } from "./types";
 
 export type ProductSortField = "createdAt" | "name";
@@ -95,13 +94,21 @@ export function removeProductImage(organizationId: string, productId: string) {
 
 /** Fetches tenant-scoped media bytes with the caller's Supabase bearer token and returns a local blob URL. */
 export async function fetchTenantMediaBlobUrl(organizationId: string, mediaId: string, signal?: AbortSignal): Promise<string | null> {
-  const { data } = await getSupabaseClient().auth.getSession();
-  const token = data.session?.access_token;
+  const token = await getFreshAccessToken(false);
   if (!token) return null;
-  const res = await fetch(`${NA_PISTA_API_URL}/organizations/${organizationId}/media/${encodeURIComponent(mediaId)}/bytes`, {
+  let res = await fetch(`${NA_PISTA_API_URL}/organizations/${organizationId}/media/${encodeURIComponent(mediaId)}/bytes`, {
     headers: { authorization: `Bearer ${token}` },
     signal,
   });
+  if (res.status === 401) {
+    const refreshed = await getFreshAccessToken(true);
+    if (refreshed && refreshed !== token) {
+      res = await fetch(`${NA_PISTA_API_URL}/organizations/${organizationId}/media/${encodeURIComponent(mediaId)}/bytes`, {
+        headers: { authorization: `Bearer ${refreshed}` },
+        signal,
+      });
+    }
+  }
   if (!res.ok) return null;
   const blob = await res.blob();
   return URL.createObjectURL(blob);

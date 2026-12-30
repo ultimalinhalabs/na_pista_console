@@ -1,8 +1,7 @@
 "use client";
 
 import type { BusinessModel } from "../businessModel";
-import { getSupabaseClient } from "../supabase/client";
-import { callNaPista, NA_PISTA_API_URL } from "./naPistaClient";
+import { callNaPista, getFreshAccessToken, NA_PISTA_API_URL } from "./naPistaClient";
 
 /**
  * Standalone Na Pista identity & control-plane client (ADR-075/076).
@@ -36,14 +35,20 @@ export interface PlatformIdentity {
 }
 
 export async function fetchPlatformIdentity(): Promise<PlatformIdentity | null> {
-  const supabase = getSupabaseClient();
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
+  const token = await getFreshAccessToken(false);
   if (!token) return null;
 
-  const res = await fetch(`${NA_PISTA_API_URL}/me`, {
+  let res = await fetch(`${NA_PISTA_API_URL}/me`, {
     headers: { authorization: `Bearer ${token}` },
   });
+  if (res.status === 401) {
+    const refreshed = await getFreshAccessToken(true);
+    if (refreshed && refreshed !== token) {
+      res = await fetch(`${NA_PISTA_API_URL}/me`, {
+        headers: { authorization: `Bearer ${refreshed}` },
+      });
+    }
+  }
   if (!res.ok) return null;
   const json = await res.json();
   return json.data as PlatformIdentity;

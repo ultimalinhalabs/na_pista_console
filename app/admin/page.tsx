@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { SESSION_EXPIRED_EVENT } from "../../lib/api/errors";
 import { useSession } from "../../lib/session/SessionContext";
 import {
   activateAdminOwnGpoIntegration,
@@ -89,6 +90,15 @@ function PlatformAdminContent() {
   useEffect(() => {
     if (!loading && !authenticated) router.replace("/login");
   }, [loading, authenticated, router]);
+
+  useEffect(() => {
+    async function onExpired() {
+      await signOut();
+      router.replace("/login?expired=1");
+    }
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, [signOut, router]);
 
   const isAdmin = Boolean(authenticated && identity?.isPlatformAdmin);
 
